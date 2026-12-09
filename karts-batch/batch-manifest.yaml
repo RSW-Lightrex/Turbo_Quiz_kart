@@ -1,0 +1,19 @@
+# batch-manifest.yaml — kiln batch (2026-12-08). Runner: scripted, one asset at a time, final look + log per asset.
+name: turbo-quiz-kart-karts
+config: { target: gltf → js (tools/glb2js.mjs), style: cartoon glossy original, tier: lightweight hero (3-8K tris),
+          storage: compact, live_view: off, optimize_preset: draco (Blender exporter) }
+rules: { reference_points: "wheels ±0.85 x, ±0.85 z, r 0.38; seat top 0.80 at game z −0.35; steering wheel (0, 1.0, 0.45) tilted 0.9",
+         front: "Blender −Y (= game +Z)", fender: "one fender part per kart, origin at the wheel centre" }
+palette:
+  M_Metal_Chrome: { source: procedural, color: "#d8dde6", metallic: 1, roughness: 0.18 }
+  M_Paint_Graphite: { source: procedural, color: "#2a2d36", roughness: 0.5 }
+  M_Paint_Seat: { source: procedural, color: "#334155", roughness: 0.45 }
+assets:
+  - name: kart-plume   ; status: pending ; method: scripted
+    brief: "Plume — light, agile kart. Green #22c55e, yellow accents. Short rounded bubble body, a single big round headlight, two feather-shaped fins at the rear."
+  - name: kart-bolide  ; status: pending ; method: scripted
+    brief: "Bolide — top-speed kart. Red #ef4444, white accents. Long pointed wedge nose, side air intakes, tall rear wing on pylons, twin big exhausts, white number roundel."
+  - name: kart-titan   ; status: pending ; method: scripted
+    brief: "Titan — heavy kart. Purple #8b5cf6, yellow accents. Tall bulky body, chrome bull bar, chrome roll cage behind the seat, wide body, big wheels (scale 1.15, x ±1.0)."
+  - name: kart-comete  ; status: pending ; method: scripted
+    brief: "Comète Dorée — legendary kart to steal. Gold #facc15, white and sky-blue accents. Teardrop comet body, swept tail fin with a star, chrome trim, glowing blue jet nozzle."
