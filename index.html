@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Turbo Quiz Kart</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<!-- Accueil -->
+<section id="home" class="screen menu">
+  <div class="menucol">
+    <div class="logo"><span class="l1">TURBO</span><span class="l2">QUIZ</span><span class="l3">KART</span></div>
+    <label class="namepill">Pilote <input id="name" maxlength="16" placeholder="Ton pseudo"></label>
+    <div id="homeMenu" class="pills">
+      <button class="pill" data-go="create"><span class="pico">🏁</span>Créer une partie</button>
+      <button class="pill" data-go="join"><span class="pico">👥</span>Rejoindre des amis</button>
+      <button class="pill" data-go="settings"><span class="pico">⚙️</span>Réglages</button>
+      <button class="pill" data-go="help"><span class="pico">🎮</span>Commandes</button>
+    </div>
+    <div id="status" class="status"></div>
+  </div>
+
+  <!-- Créer une partie : cylindrée en pastilles, circuits en emblèmes + cartes -->
+  <div id="homeCreate" class="sidecard hidden">
+    <div class="cardtitle">Créer une partie</div>
+    <div class="ccrow" data-for="cCc"></div>
+    <div class="emblems" data-for="cTrack"></div>
+    <div class="trackcard" data-for="cTrack"></div>
+    <div class="chiprow"><span>Tours</span><div class="chips" data-for="cLaps"></div></div>
+    <div class="chiprow"><span>Bots</span><div class="chips" data-for="cBots"></div></div>
+    <div class="hiddenselects">
+      <select id="cCc"><option value="50">50cc</option><option value="100">100cc</option><option value="150" selected>150cc</option><option value="200">200cc</option></select>
+      <select id="cTrack"><option value="nuages">Circuit des Nuages</option><option value="volcan">Cratère Volcanique</option><option value="desert">Autoroute du Désert</option><option value="plage">Plage Tropicale</option><option value="neige">Pic Enneigé</option></select>
+      <select id="cLaps"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select>
+      <select id="cBots"><option value="auto">Auto</option><option value="0">Facile</option><option value="1">Moyen</option><option value="2">Difficile</option><option value="3">Expert</option></select>
+      <select id="quality"><option value="high">Élevés (ombres, effets)</option><option value="low">Bas (PC modeste)</option></select>
+    </div>
+    <button id="btnCreate" class="big go">Créer le salon <span class="kbd">Entrée</span></button>
+  </div>
+
+  <div id="homeJoin" class="sidecard hidden">
+    <div class="cardtitle">Rejoindre des amis</div>
+    <label>Code du salon <input id="joinCode" maxlength="5" placeholder="ABCDE" class="code-in"></label>
+    <button id="btnJoin" class="big go alt">Rejoindre</button>
+  </div>
+  <button id="btnSettings" class="hidden" title="Réglages (Échap / F1)"></button>
+
+  <div id="homeHelp" class="sidecard hidden">
+    <div class="cardtitle">Commandes</div>
+    <details class="help" open><summary>Clavier et manette</summary>
+      <p><b>Z/W ou ↑</b> accélérer · <b>S ou ↓</b> freiner/reculer · <b>Q/A D ou ← →</b> tourner<br>
+      <b>Maj</b> saut + drift (étincelles bleues → orange → violettes = turbo de plus en plus long) · <b>Maj en l'air</b> = figure (turbo à l'atterrissage) · <b>Espace</b> utiliser l'objet · <b>E</b> voler le kart d'un adversaire proche · <b>R</b> se replacer<br>
+      Quiz : clique ou touches <b>1 2 3 4</b>. Bonne réponse = tu repars sur place avec un turbo, mauvaise = recul !</p>
+      <p>🎮 <b>Manette</b> : stick / croix = tourner · <b>A</b> ou <b>RT</b> accélérer · <b>B</b> ou <b>LT</b> freiner · <b>RB</b> saut / drift / figure · <b>LB</b> ou <b>X</b> objet · <b>Y</b> voler · <b>Select</b> se replacer · <b>Start</b> lancer · Quiz : <b>A B X Y</b></p>
+      <p>🪂 Les tremplins bleus déploient le planeur pour survoler les trous · les flèches jaunes donnent un turbo.</p>
+    </details>
+  </div>
+  <div class="menufoot"><span class="kbd">↑ ↓</span> choisir <span class="kbd">Entrée</span> valider <span class="kbd">Échap</span> retour</div>
+</section>
+
+<!-- Salon -->
+<section id="lobby" class="screen menu hidden">
+  <div class="sidecard lobbycard">
+    <div class="codeline">Code du salon <b id="lCode">-----</b> <button id="btnCopy" class="small">Copier</button></div>
+    <p class="sub" id="lNote">Donne ce code à tes amis. Les places libres sont remplies par des bots (12 pilotes).</p>
+    <div class="cols">
+      <div><div class="cardtitle small">Pilotes <span id="lCount"></span></div><ul id="lPlayers" class="plist"></ul></div>
+      <div>
+        <div class="ccrow" data-for="sCc"></div>
+        <div class="emblems" data-for="sTrack"></div>
+        <div class="trackcard" data-for="sTrack"></div>
+        <div class="chiprow"><span>Tours</span><div class="chips" data-for="sLaps"></div></div>
+        <div class="chiprow"><span>Bots</span><div class="chips" data-for="sBots"></div></div>
+        <div class="hiddenselects">
+          <select id="sCc"><option value="50">50cc</option><option value="100">100cc</option><option value="150">150cc</option><option value="200">200cc</option></select>
+          <select id="sTrack"><option value="nuages">Circuit des Nuages</option><option value="volcan">Cratère Volcanique</option><option value="desert">Autoroute du Désert</option><option value="plage">Plage Tropicale</option><option value="neige">Pic Enneigé</option></select>
+          <select id="sLaps"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
+          <select id="sBots"><option value="auto">Auto</option><option value="0">Facile</option><option value="1">Moyen</option><option value="2">Difficile</option><option value="3">Expert</option></select>
+        </div>
+        <p class="sub" id="ccInfo"></p>
+      </div>
+    </div>
+    <div class="row">
+      <button id="btnStart" class="big">Lancer la course</button>
+      <span id="waitHost" class="sub hidden">En attente de l'hôte…</span>
+      <button id="btnLeave" class="small ghost">Quitter</button>
+    </div>
+  </div>
+</section>
+
+<!-- Sélection du pilote (avant chaque course) -->
+<section id="select" class="hidden">
+  <div class="selpanel">
+    <div class="selhead"><h2>Choisis ton pilote</h2><div id="selTimer" class="seltimer">30</div></div>
+    <div class="cat"><div class="cattitle">Personnage</div><div id="selChars" class="opts chars"></div></div>
+    <div class="cat" id="selSkinCat"><div class="cattitle">Skin</div><div id="selSkins" class="opts"></div></div>
+    <div class="cat"><div class="cattitle">Kart</div><div id="selKarts" class="opts karts4"></div></div>
+    <div class="cat"><div class="cattitle">Roues</div><div id="selWheels" class="opts karts4"></div></div>
+    <div class="cat"><div class="cattitle">Planeur</div><div id="selGliders" class="opts karts4"></div></div>
+    <button id="btnReady" class="big go">Prêt !</button>
+    <div id="selPlayers" class="selplayers"></div>
+    <div class="selhelp"><span class="kbd">← →</span> choisir <span class="kbd">↑ ↓</span> catégorie <span class="kbd">Entrée</span> prêt — Manette : croix / stick, A prêt</div>
+  </div>
+  <div class="statpanel"><div class="stathead">Statistiques</div><div id="selStats" class="stats"></div></div>
+  <div id="selName" class="selname"></div>
+</section>
+
+<div id="fx"></div>
+
+<!-- Réglages (Échap / F1 / Start) -->
+<section id="settings" class="hidden">
+  <div class="setpanel">
+    <div class="sethead"><h2>⚙️ Réglages</h2><span id="setPause" class="pausetag hidden">⏸ PAUSE</span></div>
+    <div id="setRows"></div>
+    <div class="selhelp">↑ ↓ choisir · ← → modifier · Échap pour fermer — Manette : croix/stick · A valider · B ou Start fermer · F2 : performances</div>
+  </div>
+</section>
+<div id="perf" class="hidden"></div>
+
+<!-- HUD -->
+<section id="hud" class="hidden">
+  <div class="tl">
+    <div id="hPos" class="pos">1<sup>er</sup></div>
+    <div id="hLap" class="lap">Tour 1/3</div>
+    <div id="hCoinBox" class="coinbox"><span class="coin"></span><b id="hCoins">0</b></div>
+  </div>
+  <div class="tr"><canvas id="minimap" width="170" height="170"></canvas></div>
+  <div class="item"><div id="hItem" class="slot"></div><div class="hint" id="hItemKey">Espace</div></div>
+  <div class="bl">
+    <div id="hKart" class="kartname"></div>
+    <div id="hSpeed" class="speed">0 km/h</div>
+    <div id="hDrift" class="drift t0">DRIFT</div>
+    <div id="hSteal" class="steal">E : voler un kart</div>
+  </div>
+  <div id="feed"></div>
+  <div id="banner"></div>
+</section>
+<div id="toast"></div>
+
+<!-- Quiz -->
+<section id="quiz" class="hidden">
+  <div class="qcard">
+    <div id="qReason" class="qreason"></div>
+    <div id="qLevel" class="qlevel"></div>
+    <div id="qText" class="qtext"></div>
+    <div id="qAns" class="qans"></div>
+    <div class="qtimer"><div id="qBar"></div></div>
+    <div id="qInfo" class="qinfo"></div>
+  </div>
+</section>
+
+<!-- Résultats -->
+<section id="results" class="screen hidden">
+  <div class="panel">
+    <h1>Résultats</h1>
+    <table id="resTable"></table>
+    <div class="row">
+      <button id="btnAgain" class="big">Retour au salon</button>
+      <span id="resWait" class="sub hidden">En attente de l'hôte…</span>
+    </div>
+  </div>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="js/track.js"></script>
+<script src="js/game.js"></script>
+<script src="js/questions.js"></script>
+<script src="js/host.js"></script>
+<script src="js/client.js"></script>
+<!-- Modèles faits dans Blender (kiln) puis convertis par tools/glb2js.mjs -->
+<script src="assets/wheel-standard.js"></script>
+<script src="assets/kart-standard.js"></script>
+<script src="assets/kart-standard-fender.js"></script>
+<script src="assets/kart-plume.js"></script><script src="assets/kart-plume-fender.js"></script>
+<script src="assets/kart-bolide.js"></script><script src="assets/kart-bolide-fender.js"></script>
+<script src="assets/kart-titan.js"></script><script src="assets/kart-titan-fender.js"></script>
+<script src="assets/kart-comete.js"></script><script src="assets/kart-comete-fender.js"></script>
+<script src="assets/rox-body.js"></script>
+<script src="assets/rox-head.js"></script>
+<script src="assets/pipa-body.js"></script>
+<script src="assets/pipa-head.js"></script>
+<script src="assets/zaza-body.js"></script>
+<script src="assets/zaza-head.js"></script>
+<script src="assets/coco-body.js"></script>
+<script src="assets/coco-head.js"></script>
+<script src="assets/bolt-body.js"></script>
+<script src="assets/bolt-head.js"></script>
+<script src="assets/luna-body.js"></script>
+<script src="assets/luna-head.js"></script>
+<script src="assets/kenji-body.js"></script>
+<script src="assets/kenji-head.js"></script>
+<script src="assets/nova-body.js"></script>
+<script src="assets/nova-head.js"></script>
+<script src="assets/ruby-body.js"></script>
+<script src="assets/ruby-head.js"></script>
+<script src="assets/mamie-body.js"></script>
+<script src="assets/mamie-head.js"></script>
+<script src="assets/brutus-body.js"></script>
+<script src="assets/brutus-head.js"></script>
+<script src="assets/gedeon-body.js"></script>
+<script src="assets/gedeon-head.js"></script>
+<script src="assets/rox-sweetie-body.js"></script>
+<script src="assets/rox-sweetie-head.js"></script>
+<script src="js/sculpt.js"></script>
+<script src="js/models.js"></script>
+<script src="js/decor.js"></script>
+<script src="js/settings.js"></script>
+<script src="js/audio.js"></script>
+<script src="assets/audio/amb-nuages-vent.js"></script>
+<script src="assets/audio/amb-nuages-oiseaux.js"></script>
+<script src="assets/audio/amb-volcan-feu.js"></script>
+<script src="assets/audio/amb-volcan-grondement.js"></script>
+<script src="assets/audio/amb-desert-vent.js"></script>
+<script src="assets/audio/amb-plage-vagues.js"></script>
+<script src="assets/audio/amb-neige-vent.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>
