@@ -31,7 +31,7 @@ const STYLES = {
   neige:      { bpm: 112, root: 57, mode: 'maj', groove: 'swing', lead: 'bell',  seed: 19, prog: [0, 5, 3, 4, 0, 5, 1, 4,  3, 0, 3, 4, 3, 0, 1, 4] },
   ville:      { bpm: 124, root: 57, mode: 'min', groove: 'disco', lead: 'synth', seed: 23, prog: [0, 5, 3, 4, 0, 5, 3, 4,  5, 6, 0, 0, 5, 6, 4, 4] },
   chateau:    { bpm: 132, root: 58, mode: 'maj', groove: 'march', lead: 'brass', seed: 29, prog: [0, 4, 5, 3, 0, 4, 3, 4,  5, 2, 3, 4, 5, 2, 4, 0] },
-  glacier:    { bpm: 118, root: 61, mode: 'dor', groove: 'funk',  lead: 'bell',  seed: 31, prog: [0, 3, 0, 3, 0, 3, 4, 4,  5, 6, 3, 3, 5, 6, 4, 4] },
+  glacier:    { bpm: 118, root: 61, mode: 'dor', groove: 'halftime', lead: 'bell',  seed: 31, prog: [0, 3, 0, 3, 0, 3, 4, 4,  5, 6, 3, 3, 5, 6, 4, 4] },
   volcan:     { bpm: 158, root: 50, mode: 'min', groove: 'rock',  lead: 'brass', seed: 37, prog: [0, 0, 5, 6, 0, 0, 3, 4,  5, 6, 0, 0, 5, 6, 4, 4] },
   jardin:     { bpm: 136, root: 65, mode: 'maj', groove: 'swing', lead: 'flute', seed: 41, prog: [0, 5, 1, 4, 0, 5, 1, 4,  3, 2, 1, 4, 3, 2, 4, 0] },
   metropole:  { bpm: 112, root: 55, mode: 'min', groove: 'funk',  lead: 'sax',   seed: 43, prog: [0, 3, 0, 3, 5, 4, 0, 4,  3, 4, 5, 5, 3, 4, 6, 4] },
@@ -49,7 +49,7 @@ const GROOVES = {
   halftime: { bass: ['0 . . . . . . . 0 . . 4 . . 6 .', '0 . . . . . o . 0 . . 4 . 5 6 .'], drums: ['k . h . h . h . s . h . h k h .', 'k . h . h . h . s . s . s s s s'], comp: 'epiano', swing: 0 }
 };
 // Groove de la partie B (changement de rythme au milieu du morceau)
-const ALT_GROOVE = { funk: 'disco', disco: 'funk', latin: 'disco', swing: 'march', rock: 'halftime', march: 'rock' };
+const ALT_GROOVE = { funk: 'disco', disco: 'funk', latin: 'disco', swing: 'march', rock: 'halftime', march: 'rock', halftime: 'funk' };
 // Forme du morceau : intro, A, A' (solo à l'octave + 2e voix), B (autre groove), pont sans batterie, montée, A transposé
 const FORM = [
   { sec: 'intro', bars: 2, from: 0, noLead: true },
@@ -164,11 +164,52 @@ function drum(c, t, k, out) {
 const MUS = { key: null, song: null, step: 0, next: 0, timer: null, bus: null, ambBus: null, amb: [], rate: 1 };
 const _songs = {};
 const parseBar = s => s.trim().split(/\s+/);
+// Chaîne d'effets de la musique : entrée → pompe (sidechain) → passe-bas → passe-haut → volume → compresseur,
+// avec un départ de réverbération dont la taille dépend de la zone.
 function musicBuses(c) {
   if (MUS.bus) return;
   const comp_ = c.createDynamicsCompressor(); comp_.threshold.value = -16; comp_.ratio.value = 4; comp_.connect(c.destination);
   MUS.bus = c.createGain(); MUS.bus.connect(comp_);
+  MUS.inp = c.createGain(); MUS.duck = c.createGain();
+  MUS.lp = c.createBiquadFilter(); MUS.lp.type = 'lowpass'; MUS.lp.frequency.value = 18000; MUS.lp.Q.value = 0.9;
+  MUS.hp = c.createBiquadFilter(); MUS.hp.type = 'highpass'; MUS.hp.frequency.value = 20; MUS.hp.Q.value = 0.9;
+  MUS.inp.connect(MUS.duck).connect(MUS.lp).connect(MUS.hp).connect(MUS.bus);
+  MUS.rev = c.createConvolver(); MUS.revGain = c.createGain(); MUS.revGain.gain.value = 0.25;
+  MUS.hp.connect(MUS.revGain).connect(MUS.rev).connect(MUS.bus);
   MUS.ambBus = c.createGain(); MUS.ambBus.connect(c.destination);
+}
+// Réverbération de la zone : grands espaces (ciel, neige) = longue queue, prairie = courte
+const ZONE_REV = { sky: [2.8, 0.26], snow: [3.0, 0.24], lava: [1.6, 0.22], desert: [2.0, 0.22], beach: [1.5, 0.2], grass: [1.2, 0.16], night: [2.2, 0.28] };
+function setZoneReverb(c, theme) {
+  const [dur, amt] = ZONE_REV[theme] || [1.5, 0.2], n = Math.floor(c.sampleRate * dur), buf = c.createBuffer(2, n, c.sampleRate);
+  for (let ch = 0; ch < 2; ch++) { const d = buf.getChannelData(ch); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3); }
+  MUS.rev.buffer = buf; MUS.revGain.gain.value = amt;
+}
+// Effets de section : ouverture du filtre (intro), son étouffé (pont), montée (passe-haut + bruit + sirène), drop (impact + pompe)
+function sectionFx(c, f, t, sd) {
+  const lp = MUS.lp.frequency, hp = MUS.hp.frequency, bar = 16 * sd;
+  for (const p of [lp, hp]) { p.cancelScheduledValues(t); }
+  if (f.sec === 'intro') { lp.setValueAtTime(450, t); lp.exponentialRampToValueAtTime(18000, t + bar * 2); hp.setValueAtTime(20, t); }
+  else if (f.sec === 'break') { lp.setValueAtTime(18000, t); lp.exponentialRampToValueAtTime(800, t + 0.4); hp.setValueAtTime(20, t); }
+  else if (f.sec === 'build') {
+    lp.setValueAtTime(800, t); lp.exponentialRampToValueAtTime(18000, t + bar * 0.5);
+    hp.setValueAtTime(20, t); hp.exponentialRampToValueAtTime(900, t + bar * 2 - 0.02);
+    const dur = bar * 2, n = c.createBufferSource(); n.buffer = noiseBuf(c); n.loop = true;
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 2; bp.frequency.setValueAtTime(400, t); bp.frequency.exponentialRampToValueAtTime(7000, t + dur);
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.22, t + dur); g.gain.setValueAtTime(0.0001, t + dur + 0.01);
+    n.connect(bp).connect(g).connect(MUS.bus); n.start(t); n.stop(t + dur + 0.05);
+    const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(180, t); o.frequency.exponentialRampToValueAtTime(1500, t + dur);
+    const og = c.createGain(); og.gain.setValueAtTime(0.0001, t); og.gain.exponentialRampToValueAtTime(0.05, t + dur); og.gain.setValueAtTime(0.0001, t + dur + 0.01);
+    o.connect(og).connect(MUS.lp); o.start(t); o.stop(t + dur + 0.05);
+  } else {
+    lp.setValueAtTime(18000, t); hp.setValueAtTime(20, t);
+    if (f.sec === 'A3') { // drop : impact grave + cymbale
+      const o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(75, t); o.frequency.exponentialRampToValueAtTime(32, t + 0.7);
+      const g = c.createGain(); g.gain.setValueAtTime(0.7, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9); o.connect(g).connect(MUS.bus); o.start(t); o.stop(t + 1);
+      const n = c.createBufferSource(); n.buffer = noiseBuf(c); n.loop = true; const h = c.createBiquadFilter(); h.type = 'highpass'; h.frequency.value = 5000;
+      const ng = c.createGain(); ng.gain.setValueAtTime(0.25, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 1.6); n.connect(h).connect(ng).connect(MUS.bus); n.start(t); n.stop(t + 1.7);
+    }
+  }
 }
 function musicVolumes() {
   if (!MUS.bus) return;
@@ -181,6 +222,9 @@ function scheduleStep(c, S, step, t, sd, out) {
   const bar = (f.from + inSec) % S.bars, ch = st.prog[bar], root = st.root + (f.key || 0);
   const G = f.alt ? GROOVES[ALT_GROOVE[st.groove]] : S.g;
   const fillBar = inSec % 4 === 3 || inSec === f.bars - 1;
+  if (i === 0 && inSec === 0 && MUS.lp && out === MUS.inp) sectionFx(c, f, t, sd);
+  // pompe (sidechain) sur chaque temps pendant le drop : la musique « respire » avec la grosse caisse
+  if (f.sec === 'A3' && i % 4 === 0 && MUS.duck && out === MUS.inp) { const g = MUS.duck.gain; g.cancelScheduledValues(t); g.setValueAtTime(0.45, t); g.linearRampToValueAtTime(1, t + sd * 3.2); }
   const chordTones = [0, 2, 4, 6].map(x => hz(root + S.deg(ch + x) - 12)); // accord de septième
   // accompagnement
   const chordTones2 = chordTones;
@@ -212,7 +256,7 @@ function musicTick() {
   const sd = 60 / (S.st.bpm * MUS.rate) / 4;
   while (MUS.next < c.currentTime + 0.15) {
     const sw = (MUS.step % 2) ? S.g.swing * sd * 2 : 0;
-    try { scheduleStep(c, S, MUS.step, MUS.next + sw, sd, MUS.bus); } catch (e) {}
+    try { scheduleStep(c, S, MUS.step, MUS.next + sw, sd, MUS.inp); } catch (e) {}
     MUS.step++; MUS.next += sd;
   }
 }
@@ -221,6 +265,7 @@ function musicStart(track) {
   const c = audioCtx(); musicBuses(c);
   if (MUS.key === track && MUS.timer) return;
   MUS.key = track; MUS.song = songFor(track); MUS.step = 0; MUS.rate = 1; MUS.next = c.currentTime + 0.08;
+  setZoneReverb(c, (TRACK_DEFS[track] || {}).theme); MUS.duck.gain.cancelScheduledValues(0); MUS.duck.gain.value = 1;
   clearInterval(MUS.timer); MUS.timer = setInterval(musicTick, 30); musicTick();
   musicVolumes();
 }

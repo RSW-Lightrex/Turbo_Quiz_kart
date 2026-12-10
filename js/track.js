@@ -285,13 +285,21 @@ function buildTrack(key) {
     }
     T.curv[k] = mx;
   }
+  // Virages relevés : pente latérale (m de hauteur par m de largeur, + = monte vers la gauche).
+  // Le côté extérieur du virage est surélevé (jusqu'à ~9°), lissé sur ~30 m, nul au départ.
+  T.bk = F();
+  const raw = F(), oh = Math.max(2, Math.round(18 / step));
+  for (let k = 0; k < N; k++) { const d = wrapAngle(T.ang[(k + oh) % N] - T.ang[(k - oh + N) % N]); raw[k] = -Math.max(-0.16, Math.min(0.16, d * 0.32)); }
+  const sw = Math.max(2, Math.round(15 / step));
+  for (let k = 0; k < N; k++) { let s = 0; for (let o = -sw; o <= sw; o++) s += raw[(k + o + N) % N]; T.bk[k] = s / (2 * sw + 1); }
+  for (let o = -12; o <= 12; o++) T.bk[(o + N) % N] *= Math.abs(o) / 12; // grille de départ à plat
   // Rangées de boîtes à objets
   for (const fr of [0.12, 0.42, 0.7]) {
     let i = Math.round(fr * N) % N, g = 0;
     while ((T.gap[i] || T.ramp[i] || T.pad[i] || T.gap[(i + 6) % N] || T.ramp[(i + 6) % N]) && g++ < N) i = (i + 1) % N;
     for (const l of [-0.6, -0.2, 0.2, 0.6]) {
       const lat = l * T.w[i];
-      T.boxes.push({ x: T.x[i] + T.nx[i] * lat, z: T.z[i] + T.nz[i] * lat, y: T.y[i] });
+      T.boxes.push({ x: T.x[i] + T.nx[i] * lat, z: T.z[i] + T.nz[i] * lat, y: T.y[i] + lat * T.bk[i] });
     }
   }
   // Pièces : 12 lignes de 4, sur des voies qui alternent (même placement chez tous les joueurs)
@@ -303,10 +311,40 @@ function buildTrack(key) {
     const lane = [-0.45, 0, 0.45][g % 3];
     for (let c = 0; c < 4; c++) {
       const k = (i + c * 3) % N, lat = lane * T.w[k];
-      T.coins.push({ x: T.x[k] + T.nx[k] * lat, z: T.z[k] + T.nz[k] * lat, y: T.y[k] });
+      T.coins.push({ x: T.x[k] + T.nx[k] * lat, z: T.z[k] + T.nz[k] * lat, y: T.y[k] + lat * T.bk[k] });
     }
   }
   T.solid = !!def.solid;
+  // Raccourcis (circuits au sol) : deux portions proches et à la même hauteur reliées par une piste en terre.
+  // Les murs sont ouverts aux deux bouts ; sur la piste, pas de ralentissement hors route.
+  T.cuts = [];
+  if (T.solid && !def.noCuts) {
+    const used = new Uint8Array(N), lo = Math.round(N * 0.07), hi = Math.round(N * 0.93), stp = 3;
+    const cand = [];
+    for (let a = lo; a < hi; a += stp) for (let b = a + Math.round(70 / step); b < Math.min(hi, a + Math.round(N * 0.4)); b += stp) {
+      const dc = Math.hypot(T.x[a] - T.x[b], T.z[a] - T.z[b]), gapW = dc - T.w[a] - T.w[b];
+      if (gapW < 6 || gapW > 38 || Math.abs(T.y[a] - T.y[b]) > 1.2) continue;
+      let bad = false; for (let k = a - 12; k <= b + 12 && !bad; k++) { const kk = (k + N) % N; if ((k < a + 8 || k > b - 8) && (T.gap[kk] || T.ramp[kk])) bad = true; } if (bad) continue;
+      for (let k = a; k <= b; k++) if (T.gap[k]) { bad = true; break; } if (bad) continue;
+      const save = (b - a) * step - dc; if (save < 60) continue;
+      cand.push([save, a, b]);
+    }
+    cand.sort((p, q) => q[0] - p[0]);
+    for (const [save, a, b] of cand) {
+      if (T.cuts.length >= 2) break;
+      if (used[a] || used[b]) continue;
+      // bords de route qui se font face, et chemin dégagé des autres portions de route
+      const ux = (T.x[b] - T.x[a]) / Math.hypot(T.x[b] - T.x[a], T.z[b] - T.z[a]), uz = (T.z[b] - T.z[a]) / Math.hypot(T.x[b] - T.x[a], T.z[b] - T.z[a]);
+      const ax = T.x[a] + ux * T.w[a], az = T.z[a] + uz * T.w[a], bx = T.x[b] - ux * T.w[b], bz = T.z[b] - uz * T.w[b];
+      let clear = true;
+      for (let s = 0.15; s <= 0.85 && clear; s += 0.05) { const px = ax + (bx - ax) * s, pz = az + (bz - az) * s;
+        for (let k = 0; k < N; k += 2) { if (Math.abs(k - a) < 14 || Math.abs(k - b) < 14) continue; if (Math.hypot(T.x[k] - px, T.z[k] - pz) < T.w[k] + 7) { clear = false; break; } } }
+      if (!clear) continue;
+      T.cuts.push({ a, b, ax, az, bx, bz, ay: T.y[a], by: T.y[b], w: 5, save: Math.round(save) });
+      for (let k = -40; k <= 40; k++) { used[Math.max(0, Math.min(N - 1, a + k))] = 1; used[Math.max(0, Math.min(N - 1, b + k))] = 1; }
+      for (let k = -4; k <= 4; k++) { T.wall[(a + k + N) % N] = 0; T.wall[(b + k + N) % N] = 0; }
+    }
+  }
   T.center = def.center || null;
   T.look = def.look || '';
   T.traffic = def.traffic || [];
@@ -316,6 +354,16 @@ function buildTrack(key) {
 }
 
 // Recherche locale du point de piste le plus proche (fenêtre autour de l'indice précédent)
+// Distance d'un point au raccourci le plus proche (Infinity s'il n'y en a pas)
+function cutDist(T, x, z) {
+  let best = Infinity;
+  for (const c of T.cuts || []) { const dx = c.bx - c.ax, dz = c.bz - c.az, L2 = dx * dx + dz * dz, t = Math.max(0, Math.min(1, ((x - c.ax) * dx + (z - c.az) * dz) / L2));
+    best = Math.min(best, Math.hypot(x - c.ax - dx * t, z - c.az - dz * t) - c.w); }
+  return best;
+}
+// Hauteur de la route à l'indice i, décalée de lat mètres (tient compte du dévers)
+function yAt(T, i, lat) { return T.y[i] + lat * T.bk[i]; }
+
 function trackNearest(T, x, z, hint) {
   const N = T.N, X = T.x, Z = T.z;
   let best = 0, bd = Infinity;
@@ -340,7 +388,7 @@ function trackPoint(T, f, lat, out) {
   const N = T.N, i = Math.floor(f) % N, j = (i + 1) % N, a = f - Math.floor(f);
   out.x = T.x[i] + (T.x[j] - T.x[i]) * a + T.nx[i] * lat;
   out.z = T.z[i] + (T.z[j] - T.z[i]) * a + T.nz[i] * lat;
-  out.y = T.y[i] + (T.y[j] - T.y[i]) * a;
+  out.y = T.y[i] + (T.y[j] - T.y[i]) * a + lat * (T.bk[i] + (T.bk[j] - T.bk[i]) * a);
   return out;
 }
 

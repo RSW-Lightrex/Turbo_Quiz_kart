@@ -135,7 +135,7 @@ function placeOnTrack(k, T, idx, lat, dir) {
   let g = 0;
   while ((T.gap[idx] || T.ramp[idx]) && g++ < T.N) idx = (idx + dir + T.N) % T.N;
   k.idx = idx; k.lat = lat;
-  k.x = T.x[idx] + T.nx[idx] * lat; k.z = T.z[idx] + T.nz[idx] * lat; k.y = T.y[idx];
+  k.x = T.x[idx] + T.nx[idx] * lat; k.z = T.z[idx] + T.nz[idx] * lat; k.y = T.y[idx] + lat * T.bk[idx];
   k.h = T.ang[idx]; k.v = 0; k.drift = 0; k.dch = 0; k.falling = 0; k.stun = 0;
   k.vy = 0; k.air = 0; k.trick = 0; k.hop = 0;
 }
@@ -214,7 +214,10 @@ function stepKart(k, inp, dt, T, ccMul) {
 }
 
 function constrainKart(k, T, dt) {
-  const N = T.N, prev = k.idx, i = trackNearest(T, k.x, k.z, prev);
+  const N = T.N, prev = k.idx;
+  let i = trackNearest(T, k.x, k.z, prev);
+  // Loin de la route (raccourci) : la recherche locale ne suffit plus, on cherche sur tout le circuit
+  if (T.cuts && T.cuts.length) { const ddx = k.x - T.x[i], ddz = k.z - T.z[i]; if (ddx * ddx + ddz * ddz > (T.w[i] + 6) ** 2) i = trackNearest(T, k.x, k.z, -1); }
   if (prev > N * 0.8 && i < N * 0.2) k.lap++;
   else if (prev < N * 0.2 && i > N * 0.8) k.lap--;
   k.idx = i;
@@ -222,8 +225,9 @@ function constrainKart(k, T, dt) {
   const lat = dx * nx + dz * nz, along = dx * T.tx[i] + dz * T.tz[i];
   k.off = 0;
   const j = along >= 0 ? (i + 1) % N : (i - 1 + N) % N, f = Math.min(1, Math.abs(along) / T.step);
-  const gy = T.y[i] + (T.y[j] - T.y[i]) * f;
   k.lat = lat;
+  const latC = Math.max(-T.w[i] - 1, Math.min(T.w[i] + 1, lat)); // le dévers s'arrête au bord de la route
+  const gy = T.y[i] + (T.y[j] - T.y[i]) * f + latC * (T.bk[i] + (T.bk[j] - T.bk[i]) * f);
   const w = T.w[i];
   if (k.air) {
     k.vy -= (k.air === 2 ? (k.vy > 0 ? 14 : 5) : 26) * dt;
@@ -252,7 +256,7 @@ function constrainKart(k, T, dt) {
       }
     } else if (T.solid) {
       // Bas-côté (sable, herbe, neige) : on ralentit, limite invisible à 25 m
-      if (!k.air && (lat > w + 0.8 || lat < -w - 0.8)) { k.off = 1; k.v -= k.v * 1.7 * dt; }
+      if (!k.air && (lat > w + 0.8 || lat < -w - 0.8) && !(cutDist(T, k.x, k.z) < 0.5)) { k.off = 1; k.v -= k.v * 1.7 * dt; }
       const lim = w + 25;
       if (lat > lim || lat < -lim) { const sg = lat > 0 ? 1 : -1, push = sg * lat - lim; k.x -= nx * sg * push; k.z -= nz * sg * push; k.v *= 0.9; }
     } else if (!k.air && (lat > w + 1 || lat < -w - 1)) k.falling = 1;

@@ -520,7 +520,7 @@ function buildWorld(T) {
 
   // Piste : une seule géométrie texturée (route, bordures, flancs, murs) + couleurs par sommet
   const N = T.N, pos = [], col = [], uv = [], c = new THREE.Color();
-  const P = (i, lat, dy) => [T.x[i] + T.nx[i] * lat, T.y[i] + dy, T.z[i] + T.nz[i] * lat];
+  const P = (i, lat, dy) => [T.x[i] + T.nx[i] * lat, T.y[i] + dy + Math.max(-T.w[i] - 1.4, Math.min(T.w[i] + 1.4, lat)) * T.bk[i], T.z[i] + T.nz[i] * lat];
   const quad = (a, b, cc, d, hex, u0, u1, v0, v1) => {
     c.setHex(hex);
     const pts = [a, b, cc, a, cc, d], uvs = [[u0, v0], [u0, v1], [u1, v1], [u0, v0], [u1, v1], [u1, v0]];
@@ -529,7 +529,7 @@ function buildWorld(T) {
   for (let i = 0; i < N; i++) {
     const j = (i + 1) % N, wi = T.w[i], wj = T.w[j], v0 = i * T.step / 8, v1 = (i + 1) * T.step / 8;
     // Profondeur des flancs : 3 m (route flottante) ou jusqu'au sol (talus) pour les circuits au sol
-    const di = T.solid ? Math.min(-0.4, th.gy - T.y[i] - 0.1) : -3, dj = T.solid ? Math.min(-0.4, th.gy - T.y[j] - 0.1) : -3;
+    const di = T.solid ? Math.min(-0.4, th.gy - T.y[i] - 0.1 - (wi + 1.4) * Math.abs(T.bk[i])) : -3, dj = T.solid ? Math.min(-0.4, th.gy - T.y[j] - 0.1 - (wj + 1.4) * Math.abs(T.bk[j])) : -3;
     if (T.gap[i]) { // trou : fond sombre au niveau du sol
       if (T.solid) quad(P(i, wi + 3, th.gy - T.y[i] + 0.06), P(j, wj + 3, th.gy - T.y[j] + 0.06), P(j, -wj - 3, th.gy - T.y[j] + 0.06), P(i, -wi - 3, th.gy - T.y[i] + 0.06), th.abyss, 0, 1, v0, v1);
       continue;
@@ -614,8 +614,9 @@ function buildWorld(T) {
   const start = new THREE.Mesh(sg, sm); start.position.set(T.x[0], T.y[0] + 0.04, T.z[0]); start.rotation.y = T.ang[0]; g.add(start);
   const arch = new THREE.Group();
   const banTex = D(canvasTex(512, 64, (x, w, h) => { const gr = x.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, '#1e3a8a'); gr.addColorStop(1, '#7c3aed'); x.fillStyle = gr; x.fillRect(0, 0, w, h); x.fillStyle = '#facc15'; x.font = 'italic 900 44px sans-serif'; x.textAlign = 'center'; x.fillText('TURBO QUIZ KART', w / 2, 48); }));
-  const banM = D(new THREE.MeshBasicMaterial({ map: banTex, side: THREE.DoubleSide }));
+  const banM = D(new THREE.MeshBasicMaterial({ map: banTex }));
   const ban = new THREE.Mesh(D(new THREE.PlaneGeometry(T.w[0] * 2 + 2, 2.2)), banM); ban.position.y = 7; ban.rotation.y = Math.PI; arch.add(ban);
+  const ban2 = ban.clone(); ban2.rotation.y = 0; ban2.position.z = 0.04; arch.add(ban2); // lisible des deux côtés
   for (const sx of [-1, 1]) { const p = new THREE.Mesh(G.box, M.chrome); p.scale.set(0.6, 8, 0.6); p.position.set(sx * (T.w[0] + 1.3), 4, 0); p.castShadow = HQ; arch.add(p); }
   // Feux de départ (rouge, rouge, rouge → vert)
   const lampG = D(new THREE.SphereGeometry(0.45, 16, 12)), lamps = [];
@@ -631,8 +632,8 @@ function buildWorld(T) {
   for (let i = 6; i < N; i += 14) {
     if (!T.wall[i] || T.gap[i]) continue;
     const sd = (i / 14 | 0) & 1 ? 1 : -1, l = (T.w[i] + 1.6) * sd;
-    poles.push([T.x[i] + T.nx[i] * l, T.y[i] + 2.2, T.z[i] + T.nz[i] * l]);
-    flags.push([T.x[i] + T.nx[i] * l, T.y[i] + 3.7, T.z[i] + T.nz[i] * l, T.ang[i] + Math.PI / 2 * -sd]);
+    poles.push([T.x[i] + T.nx[i] * l, yAt(T, i, l) + 2.2, T.z[i] + T.nz[i] * l]);
+    flags.push([T.x[i] + T.nx[i] * l, yAt(T, i, l) + 3.7, T.z[i] + T.nz[i] * l, T.ang[i] + Math.PI / 2 * -sd]);
   }
   if (poles.length) {
     const pm = new THREE.InstancedMesh(D(new THREE.CylinderGeometry(0.07, 0.07, 4.4, 6)), D(new THREE.MeshLambertMaterial({ color: 0xdddddd })), poles.length);
@@ -760,6 +761,7 @@ function startRace(m) {
     item: null, stealReady: performance.now() + 6000, lastSend: 0, lastHud: 0, rank: [], proj: new Map(), oils: new Map(),
     boxMask: -1, coinMask: null, fallT: 0, spinT: 0, fell: false, q: null, quizReason: '', camInit: false, lastBanner: '', shake: 0 };
   R.world = buildWorld(T);
+  R.intro = makeIntro(T); R.introSkip = false; R.introOn = false;
   for (const d of m.ents) {
     const ent = { id: d.id, name: d.name, bot: d.bot, lvl: d.lvl, kart: d.kart, wheel: d.wheel, char: d.char, color: d.color, vis: makeKartVis(d),
       buf: [[0, d.x, d.z, d.y, d.h]], flags: 0, rx: d.x, rz: d.z, ry: d.y, rh: d.h };
@@ -780,6 +782,7 @@ function startRace(m) {
 }
 
 function endRace() {
+  $('#introCard').classList.remove('on'); $('#hud').classList.remove('intro');
   if (!R) return;
   for (const e of R.ents.values()) {
     scene.remove(e.vis.group); e.vis.labelTex.dispose(); e.vis.label.material.dispose();
@@ -931,6 +934,10 @@ function pollPad() {
     for (let i = 0; i < p.buttons.length; i++) PAD.prev[i] = btn(p, i);
     return p;
   }
+  if (R && R.mode === 'count' && R.introOn && (pressed(0) || pressed(1) || pressed(9))) { // passer l'intro
+    R.introSkip = true; R.introOn = false; $('#introCard').classList.remove('on'); $('#hud').classList.remove('intro'); R.camInit = false;
+    for (let i = 0; i < p.buttons.length; i++) PAD.prev[i] = btn(p, i); return p;
+  }
   if (R && R.mode === 'quiz') { for (let i = 0; i < 4; i++) if (pressed(i)) answerQuiz(i); }
   else if (R && R.mode === 'drive') {
     if (pressed(4) || pressed(2)) useItem();
@@ -939,7 +946,7 @@ function pollPad() {
   }
   if (pressed(9) || (!R && pressed(0))) {
     let clicked = false;
-    for (const id of ["#btnStart", "#btnAgain"]) { const b = $(id); if (b.offsetParent && !b.classList.contains("hidden")) { b.click(); clicked = true; break; } }
+    for (const id of ["#btnStart", "#btnNext", "#btnAgain"]) { const b = $(id); if (b.offsetParent && !b.classList.contains("hidden")) { b.click(); clicked = true; break; } }
     if (!clicked && pressed(9) && R) openMenu(); // Start en course = Réglages / pause
   }
   for (let i = 0; i < p.buttons.length; i++) PAD.prev[i] = btn(p, i);
@@ -951,6 +958,40 @@ const keys = new Set();
 const inp = { up: false, down: false, steer: 0, drift: false };
 function useItem() { if (R && R.item && R.mode === 'drive') { toHost({ t: 'use' }); R.item = null; updateItemHud(); } }
 function tryStealKart() { if (R && R.mode === 'drive' && performance.now() >= R.stealReady) { R.stealReady = performance.now() + 600; toHost({ t: 'steal' }); } }
+// ---------- Intro du circuit : plusieurs plans de caméra « coupés », titre du circuit ----------
+const _iv = new THREE.Vector3(), _il = new THREE.Vector3();
+function makeIntro(T) {
+  const N = T.N, { cx, cz, R: rad } = trackCenter(T), shots = [], P = (f, lat, up) => { const i = ((Math.round(f * N) % N) + N) % N; return [T.x[i] + T.nx[i] * lat, yAt(T, i, 0) + up, T.z[i] + T.nz[i] * lat, i]; };
+  let my = 0; for (let i = 0; i < N; i++) my += T.y[i]; my /= N;
+  let bank = 0; for (let i = Math.round(N * 0.2); i < N * 0.85; i++) if (Math.abs(T.bk[i]) > Math.abs(T.bk[bank])) bank = i;
+  const a0 = Math.random() * 6.28;
+  // 1. vue aérienne qui tourne autour du circuit
+  shots.push(t => { const a = a0 + t * 0.35; _iv.set(cx + Math.cos(a) * rad * 0.95, my + rad * 0.42 + 40, cz + Math.sin(a) * rad * 0.95); _il.set(cx, my, cz); });
+  // 2. travelling bas le long de la route (la caméra file entre les murs)
+  const f2 = 0.3 + Math.random() * 0.2;
+  shots.push(t => { const f = f2 + t * 0.045, p = P(f, 0, 2.2), q = P(f + 0.03, 0, 1.2); _iv.set(p[0], p[1], p[2]); _il.set(q[0], q[1], q[2]); });
+  // 3. plan fixe à l'extérieur du virage relevé le plus marqué
+  shots.push(t => { const i = bank, sd = T.bk[i] < 0 ? -1 : 1, lat = (T.w[i] + 14) * sd, j = (i - 10 + N) % N;
+    _iv.set(T.x[j] + T.nx[j] * lat, T.y[j] + 3 + t * 1.5, T.z[j] + T.nz[j] * lat); _il.set(T.x[i], T.y[i] + 1, T.z[i]); });
+  // 4. la grille de départ : on arrive de face sur les pilotes
+  shots.push(t => { const p = P(0.012 - t * 0.008, 0, 4.5 - t * 2.2), q = P(-0.01, 0, 1); _iv.set(p[0], p[1], p[2]); _il.set(q[0], q[1], q[2]); });
+  return shots;
+}
+function introCam(now, dt) {
+  if (!R.intro || R.introSkip) return false;
+  const start = R.goAt - 3800 - INTRO_MS_C, t = (now - start) / INTRO_MS_C;
+  if (t >= 1 || t < 0) { if (t >= 1 && R.introOn) { R.introOn = false; $('#introCard').classList.remove('on'); $('#hud').classList.remove('intro'); R.camInit = false; } return false; }
+  if (!R.introOn) { R.introOn = true; const c = $('#introCard'), cup = lobby && lobby.s && cupOf(lobby.s.cup);
+    $('#hud').classList.add('intro');
+    c.innerHTML = `<small>${cup ? `${cup.icon} ${cup.name} — course ${(lobby.s.round | 0) + 1}/4` : 'Course libre'}</small><b>${R.T.name}</b>`; c.classList.add('on'); }
+  const n = R.intro.length, k = Math.min(n - 1, Math.floor(t * n)), lt = t * n - k;
+  R.intro[k](lt);
+  camera.position.copy(_iv); camera.lookAt(_il);
+  if (Math.abs(camera.fov - 62) > 0.2) { camera.fov = 62; camera.updateProjectionMatrix(); }
+  return true;
+}
+const INTRO_MS_C = 7000;
+addEventListener('keydown', () => { if (R && R.mode === 'count' && R.introOn) { R.introSkip = true; R.introOn = false; $('#introCard').classList.remove('on'); $('#hud').classList.remove('intro'); R.camInit = false; } });
 function respawn() { if (R && R.mode === 'drive' && !R.k.air) { placeOnTrack(R.k, R.T, R.k.idx, 0, -1); R.k.stun = 0.4; R.camInit = false; } }
 window.addEventListener('keydown', e => {
   if (e.target.tagName === "INPUT") return;
@@ -962,6 +1003,11 @@ window.addEventListener('keydown', e => {
     const mv = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1], KeyA: [-1, 0], KeyD: [1, 0], KeyW: [0, -1], KeyS: [0, 1] }[e.code];
     if (mv) { e.preventDefault(); selMove(mv[0], mv[1]); }
     if (e.code === "Enter" || e.code === "Space") { e.preventDefault(); selToggleReady(); }
+    return;
+  }
+  // Écran des résultats : Entrée = course suivante (Grand Prix) ou retour au salon
+  if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !$('#results').classList.contains('hidden')) {
+    for (const id of ['#btnNext', '#btnAgain']) { const b = $(id); if (!b.classList.contains('hidden') && b.offsetParent) { e.preventDefault(); b.click(); break; } }
     return;
   }
   if (!R) return;
@@ -1078,7 +1124,7 @@ function updateRace(dt, now, pad) {
     }
     if (k.off && Math.abs(k.v) > 6 && Math.random() < 0.6 * EMIT) dust(k.x, k.y, k.z, 1);
     if (k.air && !wasAir) { sfx(k.air === 2 ? 'glide' : 'jump'); dust(k.x, k.y, k.z, 8); }
-    if (k.landed) { k.landed = 0; dust(k.x, k.y, k.z, 14); R.shake = Math.max(R.shake, 0.25); rumble(120, 0.4, 0.3); }
+    if (k.landed) { k.landed = 0; R.squash = 1; dust(k.x, k.y, k.z, 14); R.shake = Math.max(R.shake, 0.25); rumble(120, 0.4, 0.3); }
     if (k.mt) { sfx(k.mt >= 3 ? 'ultra' : 'boost'); rumble(150 + k.mt * 80, 0.3 + k.mt * 0.15, 0.6); R.shake = Math.max(R.shake, 0.1 * k.mt); k.mt = 0; }
     else if (k.boost > 0 && !wasBoost) sfx('boost');
     if (k.falling) {
@@ -1127,8 +1173,16 @@ function updateRace(dt, now, pad) {
     // Angle de dérapage visuel (lissé, plus de saut brusque au début/fin du drift)
     if (mine) { const target = (fl & 1) ? k.ddir * 0.28 : 0; R.visYaw = (R.visYaw || 0) + (target - (R.visYaw || 0)) * Math.min(1, dt * 7); yaw += R.visYaw; }
     v.group.rotation.y = yaw;
+    // Le kart épouse le dévers de la route (roulis), sauf en l'air
+    { const bi = mine ? k.idx : (e.idx || 0), bk = T.bk[bi] || 0, al = Math.cos(wrapAngle(h - T.ang[bi]));
+      v.group.rotation.order = 'YXZ'; const tz = (fl & 256) ? 0 : Math.atan(bk) * al; v.group.rotation.z += (tz - v.group.rotation.z) * Math.min(1, dt * 10); }
     // Saut du drift, inclinaison, figure en l'air
-    v.root.position.y = mine && k.hop > 0 ? Math.sin((0.25 - k.hop) / 0.25 * Math.PI) * 0.6 : 0;
+    // Petit saut du drift, suspension qui vibre à haute vitesse, écrasement à l'atterrissage
+    const spd = mine ? Math.abs(k.v) : 20, bob = !(fl & 256) ? Math.sin(now * 0.031 + e.id * 1.3) * 0.018 * Math.min(1, spd / 20) : 0;
+    if (mine) R.squash = Math.max(0, (R.squash || 0) - dt * 4);
+    const sq = mine ? Math.sin((R.squash || 0) * Math.PI) * 0.12 : 0;
+    v.root.position.y = (mine && k.hop > 0 ? Math.sin((0.25 - k.hop) / 0.25 * Math.PI) * 0.6 : 0) + bob;
+    v.root.scale.set(1 + sq * 0.5, 1 - sq, 1 + sq * 0.5);
     if (fl & 4096) v.root.rotation.z += dt * 14;
     else {
       // Vitesse de rotation (lissée) : le pilote se penche et tourne la tête dans les virages
@@ -1188,6 +1242,8 @@ function updateRace(dt, now, pad) {
     m.position.set(tp.x, tp.y - Math.max(0, 1 - tp.edge) * 6, tp.z); m.rotation.y = tp.h;
   }
 
+  // Intro cinématique (avant le « 3 ») : on saute la caméra de poursuite
+  if (R.mode === 'count' && introCam(now, dt)) { sky.position.copy(camera.position); return; }
   // Caméra de poursuite (recul au planeur, décalage en drift, tremblement)
   // Caméra fluide : elle suit un cap lissé (pas les à-coups du volant ni du drift)
   if (R.camH === undefined || !R.camInit) R.camH = k.h;

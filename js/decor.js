@@ -146,7 +146,7 @@ function groundDecor(T, th, g, D, anim) {
   const N = T.N, { cx, cz, R } = trackCenter(T);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), e = new THREE.Euler(), col = new THREE.Color();
   const gy = th.gy, rnd = (a, b) => a + Math.random() * (b - a), GH = (x, z) => T.groundH ? T.groundH(x, z) : gy;
-  const farFromTrack = (x, z, r) => { for (let i = 0; i < N; i += 3) { const dx = T.x[i] - x, dz = T.z[i] - z, m = r + T.w[i] + 5; if (dx * dx + dz * dz < m * m) return false; } return true; };
+  const farFromTrack = (x, z, r) => { if (cutDist(T, x, z) < r + 4) return false; for (let i = 0; i < N; i += 3) { const dx = T.x[i] - x, dz = T.z[i] - z, m = r + T.w[i] + 5; if (dx * dx + dz * dz < m * m) return false; } return true; };
   // list : [x, y, z, sx, sy, sz, rx, ry, couleur?]
   const inst = (geo, mat, list, shadow) => {
     if (!list.length) return null;
@@ -206,7 +206,7 @@ function groundDecor(T, th, g, D, anim) {
     const poles = [], arms = [], heads = [];
     for (let i = 0, n = 0; i < N; i += 22, n++) {
       if (!T.wall[i] || T.gap[i]) continue;
-      const sd = n & 1 ? 1 : -1, off = (T.w[i] + 2.2) * sd, x = T.x[i] + T.nx[i] * off, z = T.z[i] + T.nz[i] * off, y = T.y[i];
+      const sd = n & 1 ? 1 : -1, off = (T.w[i] + 2.2) * sd, x = T.x[i] + T.nx[i] * off, z = T.z[i] + T.nz[i] * off, y = yAt(T, i, (T.w[i] + 1.2) * sd);
       poles.push([x, y + 3.6, z, 0.14, 7.2, 0.14]);
       arms.push([x - T.nx[i] * sd * 1.1, y + 7.1, z - T.nz[i] * sd * 1.1, 2.3, 0.14, 0.14, 0, T.ang[i] - Math.PI / 2]);
       heads.push([x - T.nx[i] * sd * 2.2, y + 6.95, z - T.nz[i] * sd * 2.2, 0.9, 0.2, 0.5, 0, T.ang[i] - Math.PI / 2]);
@@ -375,7 +375,7 @@ function palmGeo() {
 function landmarks(T, th, g, D, anim) {
   const N = T.N, gy = th.gy, rnd = (a, b) => a + Math.random() * (b - a), GH = (x, z) => T.groundH ? T.groundH(x, z) : gy;
   const { cx, cz, R } = trackCenter(T);
-  const clear = (x, z, r) => { for (let i = 0; i < N; i += 3) { const dx = T.x[i] - x, dz = T.z[i] - z, m = r + T.w[i] + 3; if (dx * dx + dz * dz < m * m) return false; } return true; };
+  const clear = (x, z, r) => { if (cutDist(T, x, z) < r + 4) return false; for (let i = 0; i < N; i += 3) { const dx = T.x[i] - x, dz = T.z[i] - z, m = r + T.w[i] + 3; if (dx * dx + dz * dz < m * m) return false; } return true; };
   const side = (i, off, sd) => ({ x: T.x[i] + T.nx[i] * off * sd, z: T.z[i] + T.nz[i] * off * sd, i });
   const spotNear = (frac, offMin, offMax, r) => {
     for (let t = 0; t < 240; t++) { const i = (Math.round(frac * N) + ((t * 7) % 80) - 40 + N) % N, p = side(i, T.w[i] + rnd(offMin, offMax), t & 1 ? 1 : -1); if (clear(p.x, p.z, r)) return p; }
@@ -569,7 +569,7 @@ function trackDress(T, th, g, D, anim) {
     let i = Math.round(d / T.step) % N, guard = 0; while ((busy(i) || busy((i + 3) % N)) && guard++ < 40) i = (i + 2) % N;
     const w = T.w[i] + 2.4, a = T.ang[i];
     const ban = new THREE.Mesh(D(new THREE.PlaneGeometry(w * 2, 1.9)), banM); ban.position.set(T.x[i], T.y[i] + 7.2, T.z[i]); ban.rotation.y = a; g.add(ban);
-    for (const sd of [1, -1]) { const x = T.x[i] + T.nx[i] * w * sd, z = T.z[i] + T.nz[i] * w * sd, base = T.solid ? Math.min(T.y[i], GH(x, z)) : T.y[i] - 0.2, top = T.y[i] + 8.2;
+    for (const sd of [1, -1]) { const x = T.x[i] + T.nx[i] * w * sd, z = T.z[i] + T.nz[i] * w * sd, base = T.solid ? Math.min(yAt(T, i, w * sd), GH(x, z)) : T.y[i] - 0.2, top = T.y[i] + 8.2;
       pil.push([x, (base + top) / 2, z, 0.55, top - base, 0.55, 0, a, W1]); }
     pil.push([T.x[i], T.y[i] + 8.3, T.z[i], w * 2 + 0.6, 0.35, 0.5, 0, a, 0xd8dde6]);
   }
@@ -580,7 +580,7 @@ function trackDress(T, th, g, D, anim) {
   for (let i = 0, last = -99; i < N; i += 3) {
     if (T.curv[i] < 0.65 || busy(i) || !T.wall[i] || i - last < 5) continue;
     const turnL = wrapAngle(T.ang[(i + 8) % N] - T.ang[i]) > 0, sd = turnL ? -1 : 1, off = (T.w[i] + 1.25) * sd; // panneau à l'extérieur
-    (turnL ? chevL : chevR).push([T.x[i] + T.nx[i] * off, T.y[i] + 1.55, T.z[i] + T.nz[i] * off, 2.2, 1.1, 1, 0, T.ang[i] + Math.PI + (turnL ? 0 : Math.PI)]);
+    (turnL ? chevL : chevR).push([T.x[i] + T.nx[i] * off, yAt(T, i, off) + 1.55, T.z[i] + T.nz[i] * off, 2.2, 1.1, 1, 0, T.ang[i] + Math.PI + (turnL ? 0 : Math.PI)]);
     last = i;
   }
   const chevG = new THREE.PlaneGeometry(1, 1);
@@ -601,6 +601,30 @@ function trackDress(T, th, g, D, anim) {
     }
     inst(new THREE.TorusGeometry(0.62, 0.26, 8, 16), new THREE.MeshLambertMaterial(), tires, true);
   }
+  // --- Raccourcis : piste en terre + panneau à l'entrée ---
+  if (T.cuts.length) {
+    const dirt = D(canvasTex(128, 128, (x, w) => { x.fillStyle = '#9a6b3f'; x.fillRect(0, 0, w, w); for (let i = 0; i < 900; i++) { x.fillStyle = `rgba(${Math.random() < 0.5 ? '60,38,20' : '200,160,110'},${Math.random() * 0.35})`; x.fillRect(Math.random() * w, Math.random() * w, 2, 2); }
+      x.strokeStyle = 'rgba(50,30,15,.45)'; x.lineWidth = 6; for (const xx of [34, 94]) { x.beginPath(); x.moveTo(xx, 0); x.lineTo(xx, w); x.stroke(); } }, true));
+    const signTex = D(canvasTex(256, 96, (x, w, h) => { x.fillStyle = '#facc15'; x.fillRect(0, 0, w, h); x.strokeStyle = '#111'; x.lineWidth = 8; x.strokeRect(4, 4, w - 8, h - 8);
+      x.fillStyle = '#111'; x.font = '900 40px sans-serif'; x.textAlign = 'center'; x.fillText('RACCOURCI ➜', w / 2, 62); }));
+    const dm = D(new THREE.MeshLambertMaterial({ map: dirt })), sm = D(new THREE.MeshLambertMaterial({ map: signTex, side: THREE.DoubleSide })), posts = [];
+    for (const c of T.cuts) {
+      const L = Math.hypot(c.bx - c.ax, c.bz - c.az), ang = Math.atan2(c.bx - c.ax, c.bz - c.az), n = Math.max(2, Math.ceil(L / 3)), pos = [], uv = [];
+      const ox = Math.cos(ang) * c.w, oz = -Math.sin(ang) * c.w;
+      for (let s = 0; s < n; s++) {
+        const t0 = s / n, t1 = (s + 1) / n, P = t => [c.ax + (c.bx - c.ax) * t, c.ay + (c.by - c.ay) * t + 0.04, c.az + (c.bz - c.az) * t];
+        const p0 = P(t0), p1 = P(t1), A = [p0[0] - ox, p0[1], p0[2] - oz], B = [p0[0] + ox, p0[1], p0[2] + oz], Cc = [p1[0] + ox, p1[1], p1[2] + oz], Dd = [p1[0] - ox, p1[1], p1[2] - oz];
+        pos.push(...A, ...B, ...Cc, ...A, ...Cc, ...Dd); const v0 = t0 * L / 8, v1 = t1 * L / 8; uv.push(0, v0, 1, v0, 1, v1, 0, v0, 1, v1, 0, v1);
+      }
+      const geo = D(new THREE.BufferGeometry()); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.computeVertexNormals();
+      const m = new THREE.Mesh(geo, dm); m.receiveShadow = HQ; g.add(m);
+      // panneau à l'entrée, face aux pilotes qui arrivent
+      const sx = c.ax - Math.sin(T.ang[c.a]) * 6, sz = c.az - Math.cos(T.ang[c.a]) * 6, sy = c.ay;
+      const sg = new THREE.Mesh(D(new THREE.PlaneGeometry(4, 1.5)), sm); sg.position.set(sx + ox * 0.9, sy + 2.6, sz + oz * 0.9); sg.rotation.y = T.ang[c.a] + Math.PI; g.add(sg);
+      posts.push([sx + ox * 0.9 - Math.cos(T.ang[c.a]) * 1.5, sy + 1, sz + oz * 0.9 + Math.sin(T.ang[c.a]) * 1.5, 0.12, 2, 0.12], [sx + ox * 0.9 + Math.cos(T.ang[c.a]) * 1.5, sy + 1, sz + oz * 0.9 - Math.sin(T.ang[c.a]) * 1.5, 0.12, 2, 0.12]);
+    }
+    inst(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0x6b4a2b }), posts, true);
+  }
   // --- Herbe : touffes de brins qui ondulent au vent (prairie, plage, désert) ---
   const GRASS = { grass: [0x2f7d2a, 0x9be05a, 1], beach: [0x7a8a3a, 0xd8d27a, 0.45], sand: [0x6b5a2e, 0xb8a060, 0.3] }[th.ground];
   if (GRASS) {
@@ -618,7 +642,7 @@ function trackDress(T, th, g, D, anim) {
       const i = (Math.random() * N) | 0, sd = Math.random() < 0.5 ? 1 : -1, off = T.w[i] + 1.6 + Math.pow(Math.random(), 2.2) * 30;
       const x = T.x[i] + T.nx[i] * off * sd, z = T.z[i] + T.nz[i] * off * sd;
       let near = false; for (let o = -24; o <= 24; o += 6) { const j = (i + o + N) % N; if (Math.hypot(T.x[j] - x, T.z[j] - z) < T.w[j] + 1.4) { near = true; break; } }
-      if (near) continue;
+      if (near || cutDist(T, x, z) < 0.5) continue;
       const k = rnd(0.9, 1.8); list.push([x, GH(x, z), z, k, k * rnd(0.8, 1.3), k, 0, Math.random() * 6]);
     }
     const gm = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), GU = { time: { value: 0 } };

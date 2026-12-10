@@ -573,7 +573,7 @@ function setKartBody(v, kart, wheel) {
 }
 function makeDriver(c, hi, s) {
   const m = charModel(c, hi, s), g = meshesFrom(m.body, HQ), head = meshesFrom(m.head, HQ);
-  head.position.copy(NECK); g.add(head); g.userData.head = head;
+  head.position.copy(NECK); head.scale.setScalar(1.15); g.add(head); g.userData.head = head; // grosse tête « cartoon »
   return g;
 }
 function makeRacer(d, withExtras) {

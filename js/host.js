@@ -9,6 +9,8 @@ const r2 = v => Math.round(v * 100) / 100;
 const r3 = v => Math.round(v * 1000) / 1000;
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function fmtTime(ms) { const s = ms / 1000, m = Math.floor(s / 60); return m + ':' + (s - m * 60).toFixed(2).padStart(5, '0'); }
+// Durée de l'intro cinématique du circuit (plans de caméra) avant le compte à rebours
+const INTRO_MS = 7000;
 function cleanName(n) { n = String(n || '').replace(/[<>&"]/g, '').trim().slice(0, 16); return n || 'Pilote'; }
 function clampKart(k) { k = k | 0; return VEHICLES.includes(k) ? k : 0; }
 const clampN = (v, n) => { v = v | 0; return v >= 0 && v < n ? v : 0; };
@@ -192,11 +194,11 @@ class GameHost {
       e.lap = 0; this.byId.set(e.id, e);
     });
     this.order = this.ents.slice();
-    this.state = 'countdown'; this.goAt = performance.now() + 4500; this.endAt = 0; this.finCount = 0;
+    this.state = 'countdown'; this.goAt = performance.now() + 4500 + INTRO_MS; this.endAt = 0; this.finCount = 0;
     const list = this.ents.map(e => ({ id: e.id, name: e.name, bot: e.bot, lvl: e.level, kart: e.kart, color: e.color,
       char: e.char, wheel: e.wheel, glider: e.glider, skin: e.skin,
       x: r2(e.x), z: r2(e.z), y: r2(e.y), h: r3(e.h), idx: e.idx, lat: r2(e.lat) }));
-    for (const mem of this.members.values()) mem.conn.send({ t: 'start', you: mem.id, s: this.s, ents: list, go: 4500 });
+    for (const mem of this.members.values()) mem.conn.send({ t: 'start', you: mem.id, s: this.s, ents: list, go: 4500 + INTRO_MS });
   }
 
   // ---------- Boucle (20 Hz) ----------
