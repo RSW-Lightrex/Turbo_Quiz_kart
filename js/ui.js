@@ -40,11 +40,23 @@ function menuPreview() {
 
 // ---------- Cylindrée, circuits, tours, bots : synchronisés avec les <select> ----------
 const CC_STYLE = { 50: ['#22c55e', '50'], 100: ['#3b82f6', '100'], 150: ['#ef4444', '150'], 200: ['#a855f7', '200'] };
-const TRACK_ICON = { nuages: '☁️', volcan: '🌋', desert: '🌵', plage: '🌴', neige: '🏔️' };
+const TRACK_ICON = { nuages: '☁️', volcan: '🌋', desert: '🌵', plage: '🌴', neige: '🏔️', prairie: '🌼', foret: '🌲', jardin: '🌷', canyon: '🏜️', lagon: '🐠',
+  glacier: '🧊', ville: '🌃', metropole: '🏙️', chateau: '🏰', fournaise: '🔥', crepuscule: '🌅' };
+const CUP_ICON = { feuille: '🍃', etoile: '⭐', eclair: '⚡', couronne: '👑', libre: '🏁' };
 const TRACK_INFO = {
   nuages: 'Un 8 dans le ciel : sous le pont, puis par-dessus, entre les arcs-en-ciel.', volcan: 'Grimpe en spirale autour du volcan, puis saute au-dessus de la lave.',
-  desert: 'Autoroute, dunes et camions, canyon à franchir en planeur.', plage: 'Route côtière, falaise du phare et bras de mer à survoler.', neige: 'Lacets jusqu\'au sommet, descente rapide et crevasse.'
+  desert: 'Autoroute, dunes et camions, canyon à franchir en planeur.', plage: 'Route côtière, falaise du phare et bras de mer à survoler.', neige: 'Lacets jusqu\'au sommet, descente rapide et crevasse.',
+  prairie: 'Collines vertes, moulins et champs de fleurs.', foret: 'Sous-bois épais, troncs géants et virages en S.', jardin: 'Allées fleuries, haies et fontaines.',
+  canyon: 'Gorges rouges, mesas et saut au-dessus du ravin.', lagon: 'Eau turquoise, récifs et pontons.', glacier: 'Montée sur la glace bleue, descente vertigineuse.',
+  ville: 'Avenues illuminées et néons la nuit.', metropole: 'Ponts, gratte-ciel et pluie de néons.', chateau: 'Remparts flottants au-dessus des nuages.',
+  fournaise: 'Ponts suspendus au-dessus d\'un lac de lave.', crepuscule: 'Route céleste au coucher du soleil.'
 };
+// Listes de circuits générées depuis TRACK_DEFS (plus besoin de les écrire dans index.html)
+for (const id of ['cTrack', 'sTrack']) { const sel = document.getElementById(id), v = sel.value; sel.innerHTML = Object.keys(TRACK_DEFS).map(k => `<option value="${k}">${TRACK_DEFS[k].name}</option>`).join(''); sel.value = TRACK_DEFS[v] ? v : 'prairie'; }
+// Coupe choisie : la liste des circuits montre ses 4 courses (numérotées), sinon tous les circuits
+const cupSelFor = id => document.getElementById(id === 'cTrack' ? 'cCup' : 'sCup');
+for (const id of ['cCup']) document.getElementById(id).addEventListener('change', e => { const c = cupOf(e.target.value); if (c) document.getElementById('cTrack').value = c.tracks[0]; syncPickers(true); });
+{ const c = cupOf(document.getElementById('cCup').value); if (c) document.getElementById('cTrack').value = c.tracks[0]; }
 function setSel(sel, v) { if (sel.disabled || sel.value === v) return; sel.value = v; sel.dispatchEvent(new Event('change')); syncPickers(true); sfx('item'); }
 function buildPicker(box) {
   const sel = document.getElementById(box.dataset.for), opts = [...sel.options];
@@ -57,10 +69,14 @@ function buildPicker(box) {
       d.onclick = () => setSel(sel, o.value); box.appendChild(d);
     }
   } else if (box.classList.contains('emblems')) {
-    for (const o of opts) {
-      const d = document.createElement('div'); d.className = 'emblem'; d.dataset.v = o.value; d.title = o.textContent;
-      d.textContent = TRACK_ICON[o.value] || '🏁';
-      d.onclick = () => setSel(sel, o.value); box.appendChild(d);
+    const isCup = box.classList.contains('cups'), cup = !isCup && cupOf(cupSelFor(sel.id).value);
+    box.dataset.cup = cup ? cup.key : '';
+    for (const o of (cup ? cup.tracks.map(k => opts.find(x => x.value === k)) : opts)) {
+      const d = document.createElement('div'); d.className = 'emblem' + (isCup ? ' cup' : ''); d.dataset.v = o.value; d.title = o.textContent;
+      d.innerHTML = (isCup ? CUP_ICON[o.value] : TRACK_ICON[o.value]) || '🏁';
+      if (cup) { d.innerHTML += `<sup>${cup.tracks.indexOf(o.value) + 1}</sup>`; d.onclick = () => {}; d.classList.add('ro'); }
+      else d.onclick = () => setSel(sel, o.value);
+      box.appendChild(d);
     }
   } else if (box.classList.contains('chips')) {
     for (const o of opts) {
@@ -70,7 +86,7 @@ function buildPicker(box) {
   }
 }
 // Vignette d'un circuit : le tracé vu de dessus, aux couleurs de son thème
-const TRACK_COL = { sky: ['#bfeaff', '#7cc8f0'], lava: ['#5a1d10', '#2a0d07'], desert: ['#f2cf86', '#d9a957'], beach: ['#5fd6ea', '#f6e2a8'], snow: ['#eef6ff', '#bcd6ee'] };
+const TRACK_COL = { sky: ['#bfeaff', '#7cc8f0'], lava: ['#5a1d10', '#2a0d07'], desert: ['#f2cf86', '#d9a957'], beach: ['#5fd6ea', '#f6e2a8'], snow: ['#eef6ff', '#bcd6ee'], grass: ['#a7e36a', '#4fa83a'], night: ['#3b2a78', '#120c2e'] };
 const _thumbs = {};
 function trackThumb(key) {
   if (_thumbs[key]) return _thumbs[key];
@@ -94,6 +110,7 @@ function syncPickers(force) {
   for (const box of document.querySelectorAll('[data-for]')) {
     const sel = document.getElementById(box.dataset.for);
     if (!sel) continue;
+    if (box.classList.contains('emblems') && !box.classList.contains('cups') && (box.dataset.cup || '') !== ((cupOf(cupSelFor(sel.id).value) || {}).key || '')) box.innerHTML = '';
     if (!box.children.length && !box.classList.contains('trackcard')) buildPicker(box);
     const v = sel.value, dis = sel.disabled;
     if (box.classList.contains('trackcard')) {
@@ -193,7 +210,7 @@ function queuePortraits() {
   for (const c in SKINS) SKINS[c].forEach((_, s) => PORTRAIT_JOBS.push(() => {
     (PORTRAITS['s' + c] = PORTRAITS['s' + c] || [])[s] = shoot(makeDriver(+c, true, s), [0.55, 1.75, 2.6], [0, 1.6, 0]);
   }));
-  for (let k = 0; k < 4; k++) PORTRAIT_JOBS.push(() => { PORTRAITS.k[k] = shoot(meshesFrom(kartModel(k, 0, true), false), [4.6, 2.6, 5.2], [0, 0.6, 0]); });
+  VEHICLES.forEach(k => PORTRAIT_JOBS.push(() => { PORTRAITS.k[k] = shoot(meshesFrom(kartModel(k, 0, true), false), [4.6, 2.6, 5.2], [0, 0.6, 0]); }));
   WHEELS.forEach((_, w) => PORTRAIT_JOBS.push(() => { PORTRAITS.w[w] = shoot(meshesFrom(kartModel(0, w, true), false), [3.4, 0.9, 2.6], [0.9, 0.4, 0.9]); }));
   GLIDERS.forEach((_, gi) => PORTRAIT_JOBS.push(() => {
     const v = makeRacer({ kart: 0, wheel: 0, char: myPick.c, glider: gi, skin: myPick.s | 0 }); v.glider.visible = true;

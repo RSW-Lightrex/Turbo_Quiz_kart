@@ -7,8 +7,32 @@ const KARTS = [
   { name: 'Plume', speed: 27.5, accel: 21, turn: 2.55, drift: 1.15, mass: 0.85, color: 0x22c55e, desc: 'Accélère et tourne vite' },
   { name: 'Bolide', speed: 33, accel: 12, turn: 1.85, drift: 0.9, mass: 1, color: 0xef4444, desc: 'Vitesse max élevée' },
   { name: 'Titan', speed: 31.5, accel: 10.5, turn: 1.9, drift: 0.85, mass: 1.3, color: 0x8b5cf6, desc: 'Très lourd, pousse les autres' },
-  { name: 'Comète Dorée', speed: 35, accel: 18, turn: 2.35, drift: 1.1, mass: 1.1, color: 0xfacc15, desc: 'Légendaire — à voler !', rare: true }
+  { name: 'Comète Dorée', speed: 35, accel: 18, turn: 2.35, drift: 1.1, mass: 1.1, color: 0xfacc15, desc: 'Légendaire — à voler !', rare: true },
+  // Quads et motos : débloqués au fil des courses terminées (unlock = nombre de courses)
+  { name: 'Quad Dune', type: 'quad', speed: 29, accel: 17.5, turn: 2.3, drift: 1.05, mass: 1.15, color: 0xf97316, desc: 'Quad tout-terrain', unlock: 2 },
+  { name: 'Moto Éclair', type: 'moto', speed: 30.5, accel: 19.5, turn: 2.65, drift: 1.2, mass: 0.8, color: 0xe11d48, desc: 'Moto nerveuse', unlock: 4 },
+  { name: 'Quad Tonnerre', type: 'quad', speed: 32, accel: 12.5, turn: 2.0, drift: 0.95, mass: 1.4, color: 0x0ea5e9, desc: 'Quad lourd et rapide', unlock: 6 },
+  { name: 'Moto Néon', type: 'moto', speed: 33.5, accel: 14.5, turn: 2.45, drift: 1.15, mass: 0.9, color: 0xa855f7, desc: 'Moto de course', unlock: 9 }
 ];
+// Véhicules qu'on peut choisir (la Comète ne s'obtient qu'en la volant)
+const VEHICLES = KARTS.map((_, i) => i).filter(i => !KARTS[i].rare);
+// Progression locale : nombre de courses terminées (débloque les quads et motos)
+function progRaces() { try { return +(JSON.parse(localStorage.getItem('tqk_prog') || '{}').races || 0); } catch (e) { return 0; } }
+function vehicleUnlocked(i) { const k = KARTS[i]; return !!k && !k.rare && (!k.unlock || progRaces() >= k.unlock); }
+function addRaceDone() {
+  const before = VEHICLES.filter(vehicleUnlocked).length;
+  try { localStorage.setItem('tqk_prog', JSON.stringify({ races: progRaces() + 1 })); } catch (e) {}
+  return VEHICLES.filter(vehicleUnlocked).slice(before).map(i => KARTS[i]); // nouveaux véhicules débloqués
+}
+// Coupes : 4 circuits enchaînés, points au classement (Grand Prix)
+const CUPS = [
+  { key: 'feuille', name: 'Coupe Feuille', icon: '🍃', tracks: ['prairie', 'plage', 'nuages', 'desert'] },
+  { key: 'etoile', name: 'Coupe Étoile', icon: '⭐', tracks: ['foret', 'lagon', 'canyon', 'neige'] },
+  { key: 'eclair', name: 'Coupe Éclair', icon: '⚡', tracks: ['ville', 'chateau', 'glacier', 'volcan'] },
+  { key: 'couronne', name: 'Coupe Couronne', icon: '👑', tracks: ['jardin', 'metropole', 'crepuscule', 'fournaise'] }
+];
+const GP_POINTS = [15, 12, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+const cupOf = k => CUPS.find(c => c.key === k) || null;
 // Catégories de poids des personnages
 const WEIGHTS = [
   { name: 'Léger', speed: -1, accel: 3, turn: 0.15, drift: 0.12, mass: -0.2 },

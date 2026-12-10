@@ -10,7 +10,7 @@ const r3 = v => Math.round(v * 1000) / 1000;
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function fmtTime(ms) { const s = ms / 1000, m = Math.floor(s / 60); return m + ':' + (s - m * 60).toFixed(2).padStart(5, '0'); }
 function cleanName(n) { n = String(n || '').replace(/[<>&"]/g, '').trim().slice(0, 16); return n || 'Pilote'; }
-function clampKart(k) { k = k | 0; return k >= 0 && k <= 3 ? k : 0; }
+function clampKart(k) { k = k | 0; return VEHICLES.includes(k) ? k : 0; }
 const clampN = (v, n) => { v = v | 0; return v >= 0 && v < n ? v : 0; };
 function cleanPick(p) {
   p = p || {};
@@ -23,7 +23,7 @@ class GameHost {
     this.code = code;
     this.members = new Map();
     this.nextId = 1; this.hostId = 0;
-    this.s = { cc: 150, track: 'nuages', laps: 3, bots: 'auto' };
+    this.s = { cc: 150, track: 'prairie', laps: 3, bots: 'auto', cup: 'feuille', round: 0 };
     this.state = 'lobby';
     this.ents = []; this.byId = new Map(); this.order = [];
     this.proj = []; this.oils = []; this.uid = 1; this.boxOn = [];
@@ -97,6 +97,7 @@ class GameHost {
           const s = m.s;
           if (CCS[s.cc]) this.s.cc = +s.cc;
           if (TRACK_DEFS[s.track]) this.s.track = s.track;
+          if (s.cup === 'libre' || cupOf(s.cup)) { this.s.cup = s.cup; this.s.round = 0; if (cupOf(s.cup)) this.s.track = cupOf(s.cup).tracks[0]; }
           if (s.laps >= 1 && s.laps <= 5) this.s.laps = s.laps | 0;
           if (s.bots === 'auto' || (s.bots >= 0 && s.bots <= 3)) this.s.bots = s.bots === 'auto' ? 'auto' : s.bots | 0;
           this.sendLobby();
@@ -104,14 +105,19 @@ class GameHost {
         break;
       case 'start':
         if (id === this.hostId && this.state === 'lobby') { // écran de sélection pour tout le monde
-          this.state = 'select'; this.selEnd = performance.now() + SELECT_MS;
-          for (const mm of this.members.values()) mm.ready = false;
-          this.broadcast({ t: 'select', left: SELECT_MS }); this.sendReady(); this.sendLobby();
+          if (cupOf(this.s.cup)) { this.s.round = 0; this.s.track = cupOf(this.s.cup).tracks[0]; this.gp = new Map(); this.gpBots = []; } else this.gp = null;
+          this.openSelect();
+        }
+        break;
+      case 'next': // Grand Prix : course suivante de la coupe
+        if (id === this.hostId && this.state === 'results' && cupOf(this.s.cup) && this.s.round < 3) {
+          this.s.round++; this.s.track = cupOf(this.s.cup).tracks[this.s.round];
+          this.openSelect();
         }
         break;
       case 'lobby':
         if (id === this.hostId && this.state === 'results') {
-          this.state = 'lobby'; this.ents = []; this.byId.clear(); this.sendLobby();
+          this.state = 'lobby'; this.ents = []; this.byId.clear(); this.s.round = 0; this.gp = null; this.sendLobby();
         }
         break;
       case 'st': if (e && !e.bot && Array.isArray(m.d)) this.applyState(e, m.d); break;
@@ -133,6 +139,11 @@ class GameHost {
     e.lat = (e.x - T.x[e.idx]) * T.nx[e.idx] + (e.z - T.z[e.idx]) * T.nz[e.idx];
   }
 
+  openSelect() {
+    this.state = 'select'; this.selEnd = performance.now() + SELECT_MS;
+    for (const mm of this.members.values()) mm.ready = false;
+    this.broadcast({ t: 'select', left: SELECT_MS }); this.sendReady(); this.sendLobby();
+  }
   // ---------- Démarrage ----------
   pickLevel() {
     if (this.s.bots !== 'auto') return this.s.bots;
@@ -161,8 +172,10 @@ class GameHost {
     let bi = 0;
     while (this.ents.length < MAX_RACERS) {
       const c = bi < free.length ? free[bi] : rest[(bi - free.length) % rest.length];
-      const p = { c, k: (Math.random() * 4) | 0, w: (Math.random() * WHEELS.length) | 0, g: (Math.random() * GLIDERS.length) | 0 };
-      const e = this.makeEnt(1000 + bi, CHARS[c].name, true, p);
+      // En Grand Prix, chaque bot garde son pilote et son véhicule d'une course à l'autre
+      const p = (this.gp && this.gpBots && this.gpBots[bi]) || { c, k: VEHICLES[(Math.random() * VEHICLES.length) | 0], w: (Math.random() * WHEELS.length) | 0, g: (Math.random() * GLIDERS.length) | 0 };
+      if (this.gp && this.gpBots) this.gpBots[bi] = p;
+      const e = this.makeEnt(1000 + bi, CHARS[p.c].name, true, p);
       e.level = this.pickLevel();
       e.skill = Math.min(1, BOT_LEVELS[e.level].skill + (Math.random() - 0.5) * 0.08);
       e.stealCd = 6 + Math.random() * 6;
@@ -490,12 +503,17 @@ class GameHost {
   finishRace() {
     this.state = 'results'; this.proj = []; this.oils = [];
     const res = this.order.map(e => ({ id: e.id, name: e.name, bot: e.bot, lvl: e.level, kart: e.kart, char: e.char, time: e.finished ? e.finishTime : null }));
-    this.broadcast({ t: 'end', res });
+    let gp = null;
+    if (this.gp && cupOf(this.s.cup)) {
+      this.order.forEach((e, i) => { const g = this.gp.get(e.id) || { id: e.id, name: e.name, char: e.char, bot: e.bot, pts: 0 }; g.pts += GP_POINTS[i] || 0; g.last = GP_POINTS[i] || 0; g.name = e.name; this.gp.set(e.id, g); });
+      gp = { cup: this.s.cup, round: this.s.round, list: [...this.gp.values()].sort((a, b) => b.pts - a.pts) };
+    }
+    this.broadcast({ t: 'end', res, gp });
   }
 
   snap() {
     const e = [];
-    for (const x of this.ents) e.push([x.id, r2(x.x), r2(x.z), r2(x.y), r3(x.h), x.kart | (x.wheel << 3),
+    for (const x of this.ents) e.push([x.id, r2(x.x), r2(x.z), r2(x.y), r3(x.h), x.kart | (x.wheel << 4),
       x.flags | (x.shield > 0 ? 8 : 0) | (x.finished ? 32 : 0), x.lap, x.idx]);
     const p = this.proj.map(q => [q.id, r2(q.x), r2(q.z), r2(q.y)]);
     const o = this.oils.map(q => [q.id, r2(q.x), r2(q.z), r2(q.y)]);

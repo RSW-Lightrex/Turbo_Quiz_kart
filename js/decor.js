@@ -107,12 +107,18 @@ function buildGround(T, th, g, D, anim) {
     T.groundH = buildTerrain(T, th, g, D, sandT, { hills: hillsOf(3, 0.02), clampR: [cx, cz, R + 55], flat: 0xffffff, steep: 0xb08a5a });
     return water;
   }
-  const tex = th.ground === 'snow'
+  const tex = th.ground === 'grass'
+    ? D(noiseCanvasTex(256, [96, 176, 72], 26, (x, w) => { for (let i = 0; i < 260; i++) { x.strokeStyle = `rgba(${40 + Math.random() * 40},${110 + Math.random() * 60},40,.5)`; x.lineWidth = 1.5; const xx = Math.random() * w, yy = Math.random() * w; x.beginPath(); x.moveTo(xx, yy); x.lineTo(xx + (Math.random() - 0.5) * 4, yy - 6); x.stroke(); } }, true))
+    : th.ground === 'city'
+    ? D(noiseCanvasTex(256, [46, 44, 62], 14, (x, w) => { x.strokeStyle = 'rgba(120,110,180,.35)'; x.lineWidth = 2; for (let i = 0; i <= w; i += 32) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, w); x.stroke(); x.beginPath(); x.moveTo(0, i); x.lineTo(w, i); x.stroke(); } }, true))
+    : th.ground === 'snow'
     ? D(noiseCanvasTex(256, [236, 243, 251], 18, (x, w) => { for (let i = 0; i < 40; i++) { x.fillStyle = 'rgba(160,190,225,.18)'; x.beginPath(); x.ellipse(Math.random() * w, Math.random() * w, 20 + Math.random() * 30, 6, Math.random() * 3, 0, 7); x.fill(); } }, true))
     : D(noiseCanvasTex(256, [222, 170, 108], 30, (x, w) => { for (let i = 0; i < 50; i++) { x.strokeStyle = 'rgba(170,110,60,.18)'; x.lineWidth = 3; x.beginPath(); const yy = Math.random() * w; x.moveTo(0, yy); x.bezierCurveTo(w / 3, yy - 10, w * 2 / 3, yy + 10, w, yy); x.stroke(); } }, true));
   const ground = new THREE.Mesh(D(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2)), lam(tex, 220));
   ground.position.y = th.gy; ground.receiveShadow = HQ; g.add(ground);
-  T.groundH = th.ground === 'snow'
+  T.groundH = th.ground === 'grass' ? buildTerrain(T, th, g, D, tex, { hills: hillsOf(T.look === 'garden' ? 4 : 13, 0.018), flat: 0xffffff, steep: 0x7a8a4a })
+    : th.ground === 'city' ? buildTerrain(T, th, g, D, tex, { flat: 0xffffff, steep: 0x55507a })
+    : th.ground === 'snow'
     ? buildTerrain(T, th, g, D, tex, { hills: hillsOf(16, 0.012), flat: 0xffffff, steep: 0x7d8796 })
     : buildTerrain(T, th, g, D, tex, { hills: hillsOf(7, 0.025), flat: 0xffffff, steep: 0xb0603a });
   return tex;
@@ -255,6 +261,39 @@ function groundDecor(T, th, g, D, anim) {
     inst(new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshLambertMaterial({ flatShading: true }), isl);
     inst(roundedBox(0.3, 2), new THREE.MeshLambertMaterial({ color: 0xffffff }), boats);
     inst(new THREE.ConeGeometry(0.5, 1, 3), new THREE.MeshLambertMaterial({ color: 0xfff3e0 }), sails);
+  } else if (th.ground === 'grass') {
+    // Prairie / forêt / jardin : arbres ronds, buissons, fleurs, clôtures, collines au loin
+    const tree = merged(b => {
+      b.t(GP.cyl, 0x7a5232, 0, 1.4, 0, 0.42, 2.8, 0.42);
+      b.t(GP.sphere, 0x3fae3a, 0, 4.0, 0, 2.2, 2.0, 2.2).t(GP.sphere, 0x4cc046, 0.9, 4.8, 0.4, 1.5, 1.4, 1.5).t(GP.sphere, 0x36a032, -0.8, 4.6, -0.5, 1.5, 1.4, 1.5);
+    });
+    const pine = merged(b => { b.t(GP.cyl, 0x6b4a2b, 0, 1, 0, 0.4, 2, 0.4); [[2.2, 3, 3], [1.7, 2.6, 5], [1.2, 2.2, 6.8]].forEach(([r, h, y]) => b.t(GP.cone, 0x2f8f3a, 0, y, 0, r, h, r)); });
+    const look = T.look, trees = [], pines = [], bush = [], flowers = [], posts = [], hills = [];
+    const nT = (look === 'forest' ? 420 : look === 'garden' ? 70 : 150) * (HQ ? 1 : 0.5);
+    scatter(nT, look === 'forest' ? 4 : 8, look === 'forest' ? 90 : 160, 2.5, (x, z) => { const k = rnd(0.8, 1.6), y = GH(x, z); (look === 'forest' && Math.random() < 0.45 ? pines : trees).push([x, y, z, k, k * rnd(0.9, 1.3), k, 0, Math.random() * 6]); });
+    scatter((HQ ? 160 : 80), 3, 60, 1.2, (x, z) => { const k = rnd(0.6, 1.3); bush.push([x, GH(x, z) + 0.4 * k, z, k * 1.4, k, k * 1.4, 0, 0, [0x3fae3a, 0x4cc046, 0x2f9a34][(Math.random() * 3) | 0]]); });
+    const FC = [0xff4d6d, 0xffd23f, 0xffffff, 0xb36bff, 0xff8a3d, 0x4dc3ff];
+    scatter((look === 'garden' ? 900 : 380) * (HQ ? 1 : 0.4), 1.5, look === 'garden' ? 40 : 70, 0.3, (x, z) => { const k = rnd(0.18, 0.3); flowers.push([x, GH(x, z) + 0.25, z, k, k, k, 0, 0, FC[(Math.random() * FC.length) | 0]]); });
+    for (let i = 0; i < N; i += 4) { if (T.wall[i] || T.gap[i]) continue; for (const sd of [1, -1]) { const off = (T.w[i] + 6) * sd, x = T.x[i] + T.nx[i] * off, z = T.z[i] + T.nz[i] * off; posts.push([x, GH(x, z) + 0.6, z, 0.18, 1.2, 0.18]); } }
+    for (let k = 0; k < 26; k++) { const a = k / 26 * 6.28 + rnd(-0.1, 0.1), r = rnd(R + 260, R + 800), w = rnd(90, 220); hills.push([cx + Math.cos(a) * r, gy - w * 0.3, cz + Math.sin(a) * r, w, rnd(50, 110), w, 0, 0, [0x5cb848, 0x4aa63c, 0x6cc552][k % 3]]); }
+    inst(tree, vcol, trees, true); inst(pine, vcol, pines, true);
+    inst(new THREE.SphereGeometry(1, 10, 7), new THREE.MeshLambertMaterial(), bush, true);
+    inst(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ emissive: 0x222222 }), flowers);
+    inst(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0xc98a4b }), posts, true);
+    inst(new THREE.SphereGeometry(1, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshLambertMaterial(), hills);
+  } else if (th.ground === 'city') {
+    // Ville de nuit : immeubles aux fenêtres éclairées, ligne d'horizon, barres de néon, pluie (Métropole)
+    const winTex = D(canvasTex(64, 128, (x, w, h) => { x.fillStyle = '#1b1830'; x.fillRect(0, 0, w, h); for (let yy = 4; yy < h; yy += 10) for (let xx = 4; xx < w; xx += 10) { const on = Math.random() < 0.45; x.fillStyle = on ? ['#ffe9a3', '#9be7ff', '#ffb3ec'][(Math.random() * 3) | 0] : '#2a2645'; x.fillRect(xx, yy, 6, 6); } }, true));
+    winTex.repeat.set(2, 3);
+    const bm = new THREE.MeshLambertMaterial({ map: winTex, emissiveMap: winTex, emissive: 0xffffff, emissiveIntensity: 0.85 });
+    const blds = [], sky = [], neon = [];
+    const NC = [0xff2fb4, 0x21e6ff, 0xfff27a, 0x8a5cff, 0x3dff9b];
+    scatter((HQ ? 120 : 60), 22, 150, 14, (x, z) => { const w = rnd(14, 30), h = rnd(24, 95), d = rnd(14, 30), y = GH(x, z); blds.push([x, y + h / 2, z, w, h, d, 0, Math.random() * 6]);
+      if (Math.random() < 0.6) neon.push([x, y + h + 0.6, z, w * 0.9, 0.8, 0.8, 0, blds[blds.length - 1][7], NC[(Math.random() * NC.length) | 0]]); });
+    for (let k = 0; k < 70; k++) { const a = k / 70 * 6.28, r = rnd(R + 220, R + 520), w = rnd(30, 70), h = rnd(80, 240); sky.push([cx + Math.cos(a) * r, gy + h / 2, cz + Math.sin(a) * r, w, h, w, 0, Math.random() * 6]); }
+    inst(new THREE.BoxGeometry(1, 1, 1), bm, blds, true); inst(new THREE.BoxGeometry(1, 1, 1), bm, sky);
+    inst(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), neon);
+    if (T.look === 'rain') anim.push(dt => { const n = dt * 120 * EMIT; for (let i = 0; i < n; i++) SMOKE.emit(camera.position.x + rnd(-40, 40), camera.position.y + rnd(8, 22), camera.position.z + rnd(-40, 40), 0, -rnd(28, 34), 0, 0x9fc4ff, 0.55, 0.08, 0.9, 0, 0); });
   } else {
     // Neige : sapins enneigés, montagnes au loin, bonhommes de neige, chute de neige
     const pine = merged(b => {
@@ -426,6 +465,34 @@ function landmarks(T, th, g, D, anim) {
     pier.rotation.y = Math.PI / 2 - pa;
     const posts = []; for (let d = 0; d <= 58; d += 6) for (const s of [-1.8, 1.8]) posts.push([px + Math.cos(pa) * d - Math.sin(pa) * s, gy - 0.5, pz + Math.sin(pa) * d + Math.cos(pa) * s, 0.25, 3.6, 0.25]);
     inst(new THREE.CylinderGeometry(1, 1, 1, 6), new THREE.MeshLambertMaterial({ color: 0x6b4a2b }), posts, false);
+  } else if (T.theme === 'grass') {
+    // Moulins à vent qui tournent (prairie), fontaine (jardin)
+    const wallM = D(new THREE.MeshLambertMaterial({ color: 0xf6efe4 })), roofM = D(new THREE.MeshLambertMaterial({ color: 0xc0392b })), bladeM = D(new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
+    for (let k = 0; k < (T.look === 'forest' ? 1 : 3); k++) {
+      const p = spotNear((k + 0.25) / 3, 30, 70, 9); if (!p) continue;
+      const y = GH(p.x, p.z), face = Math.atan2(T.x[p.i] - p.x, T.z[p.i] - p.z);
+      mesh(new THREE.CylinderGeometry(3, 4.2, 14, 12), wallM, p.x, y + 7, p.z);
+      mesh(new THREE.ConeGeometry(3.6, 4, 12), roofM, p.x, y + 16, p.z);
+      const hub = new THREE.Group(); hub.position.set(p.x + Math.sin(face) * 3.4, y + 13, p.z + Math.cos(face) * 3.4); hub.rotation.y = face; g.add(hub);
+      const rot = new THREE.Group(); hub.add(rot);
+      for (let b = 0; b < 4; b++) { const bl = new THREE.Mesh(D(new THREE.PlaneGeometry(1.6, 7).translate(0, 4, 0)), bladeM); bl.rotation.z = b * Math.PI / 2; rot.add(bl); }
+      anim.push(dt => { rot.rotation.z += dt * 0.9; });
+    }
+    if (T.look === 'garden') {
+      let o = null; for (let t = 0; t < 120 && !o; t++) { const x = cx + rnd(-R * 0.5, R * 0.5), z = cz + rnd(-R * 0.5, R * 0.5); if (clear(x, z, 16)) o = { x, z }; }
+      if (o) { const y = GH(o.x, o.z); mesh(new THREE.CylinderGeometry(9, 9.5, 1.2, 32), new THREE.MeshLambertMaterial({ color: 0xe8e2d6 }), o.x, y + 0.6, o.z);
+        mesh(new THREE.CylinderGeometry(8.4, 8.4, 0.3, 32), new THREE.MeshPhongMaterial({ color: 0x4dc3ff, shininess: 140 }), o.x, y + 1.1, o.z, false);
+        mesh(new THREE.CylinderGeometry(0.8, 1.2, 4, 12), new THREE.MeshLambertMaterial({ color: 0xe8e2d6 }), o.x, y + 3, o.z);
+        anim.push(() => { if (Math.random() < 0.5 * EMIT) SMOKE.emit(o.x, y + 5, o.z, rnd(-2, 2), rnd(5, 7), rnd(-2, 2), 0xbfe9ff, 0.7, 0.4, 1.2, -9, 0); }); }
+    }
+  } else if (T.theme === 'night') {
+    // Projecteurs qui balaient le ciel
+    for (let k = 0; k < 4; k++) {
+      const p = spotNear((k + 0.1) / 4, 25, 60, 4); if (!p) continue;
+      const y = GH(p.x, p.z), beam = new THREE.Mesh(D(new THREE.ConeGeometry(7, 140, 16, 1, true).translate(0, 70, 0)), D(new THREE.MeshBasicMaterial({ color: [0x21e6ff, 0xff2fb4, 0xfff27a, 0x8a5cff][k], transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide })));
+      beam.position.set(p.x, y, p.z); g.add(beam); const ph = k * 1.7;
+      anim.push((dt, now) => { beam.rotation.z = Math.sin(now * 0.0006 + ph) * 0.45; beam.rotation.x = Math.cos(now * 0.0005 + ph) * 0.3; });
+    }
   } else if (T.theme === 'snow') {
     // Chalets éclairés, télésiège qui tourne, lac gelé
     const woodM = D(new THREE.MeshLambertMaterial({ color: 0x8b5a2b })), snowM = D(new THREE.MeshLambertMaterial({ color: 0xf8fbff })), winM = D(new THREE.MeshBasicMaterial({ color: 0xffd27a }));

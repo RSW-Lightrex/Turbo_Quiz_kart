@@ -35,7 +35,8 @@ function makeSkyEnv(top, hor, bot, sunCol, ground) {
 }
 
 const MM = HQ ? {
-  toon: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0 }),                 // peau, fourrure, tissu
+  // peau, fourrure, tissu : velours doux (sheen) pour un rendu lisse « jouet »
+  toon: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.5, metalness: 0, sheen: 0.6, sheenRoughness: 0.55, sheenColor: new THREE.Color(0xfff4ea) }),
   paint: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.06 }), // peinture laquée
   matte: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 }),                // caoutchouc
   metal: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18, metalness: 1 })                 // chrome
@@ -45,6 +46,16 @@ const MM = HQ ? {
   matte: new THREE.MeshLambertMaterial({ vertexColors: true }),
   metal: new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 140, specular: 0xffffff, envMap: ENV, combine: THREE.MixOperation, reflectivity: 0.5 })
 };
+// Liseré de lumière sur les contours (rim light) : les volumes paraissent ronds et lisses, comme des jouets laqués
+for (const [k, rim] of [['toon', 0.42], ['paint', 0.3], ['matte', 0.18], ['metal', 0.12]]) {
+  MM[k].onBeforeCompile = sh => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <output_fragment>',
+      `{ float rimF = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+         outgoingLight += vec3(1.0, 0.96, 0.9) * pow(rimF, 2.6) * ${rim.toFixed(2)}; }
+       #include <output_fragment>`);
+  };
+  MM[k].customProgramCacheKey = () => 'rim-' + k;
+}
 
 // Boîte aux coins arrondis (les normales suivent l'arrondi = reflets doux)
 function roundedBox(r, seg) {
@@ -379,6 +390,8 @@ function kartModel(kart, wheel, hi) {
   return _kartCache[key] = withDetail(hi, () => buildKart(kart, wheel, hi));
 }
 function buildKart(kart, wheel, hi) {
+  if (KARTS[kart] && KARTS[kart].type === 'moto') return buildMoto(kart, wheel, hi);
+  if (KARTS[kart] && KARTS[kart].type === 'quad') return buildQuad(kart, wheel, hi);
   const ka = hi && KART_ASSETS[kart] ? assetGeoms(KART_ASSETS[kart]) : null;
   if (ka) return buildKartAsset(kart, wheel, ka);
   const b = new ModelBuilder(), cols = { m: KARTS[kart].color, a: KART_ACCENT[kart], d: 0x23232d, c: 0xc0c6d0 };
@@ -410,6 +423,65 @@ function buildKart(kart, wheel, hi) {
   b.sym("paint", GP.sphere, 0xfffbe6, 0.48, 0.6, 1.72, 0.09, 0.09, 0.05);
   b.add("paint", GP.torus, 0x23232d, 0, 1.0, 0.45, 0.22, 0.22, 0.3, -0.9);
   for (const x of [0.35, -0.35]) b.add("metal", GP.cyl, 0xd8dde6, x, 0.55, -1.45, 0.12, 0.5, 0.12, Math.PI / 2);
+  return b.build();
+}
+// Roue simple (pneu, jante colorée, moyeu, rayons) pour quads et motos ; l'axe de la roue est X
+function vehWheel(b, wheel, x, y, z, r, w, hi) {
+  const rim = WHEEL_SHAPES[wheel][2], sx = Math.sign(x) || 1;
+  b.add('matte', GP.tire, 0x161618, x, y, z, w, r, r);
+  b.add('metal', GP.tire, rim, x, y, z, w * 1.04, r * 0.6, r * 0.6);
+  b.add('paint', GP.tire, 0x2a2a30, x, y, z, w * 1.08, r * 0.22, r * 0.22);
+  if (hi) for (let s = 0; s < 6; s++) b.add('metal', GP.rbox, rim, x, y, z, w * 1.06, r * 1.02, 0.06, s / 6 * Math.PI);
+}
+// Moto : deux roues dans l'axe, réservoir entre les jambes, carénage lisse (coque fondue avec Sculpt), guidon aux mains
+function buildMoto(kart, wheel, hi) {
+  const b = new ModelBuilder(), m = KARTS[kart].color, a = 0xffffff, d = 0x23232d;
+  b.forceBody = true; b.blend = 0.14; b.cellHi = 0.05; b.cellLo = 0.11;
+  const big = WHEEL_SHAPES[wheel][0] / 0.38, r = 0.42 * Math.min(1.15, big), w = 0.2 + (WHEEL_SHAPES[wheel][1] - 0.34) * 0.4;
+  b.sculptPaint = true;
+  b.add('paint', GP.capsule, m, 0, 0.86, 0.42, 0.42, 0.9, 0.36, Math.PI / 2 - 0.25);   // réservoir
+  b.add('paint', GP.rbox, m, 0, 0.78, 1.0, 0.62, 0.5, 0.7, 0.35);                       // carénage avant
+  b.add('paint', GP.capsule, m, 0, 0.72, -0.85, 0.42, 0.7, 0.3, Math.PI / 2 + 0.3);   // coque arrière
+  b.add('paint', GP.capsule, m, 0, 0.55, 0.1, 0.36, 1.5, 0.3, Math.PI / 2);           // cadre bas
+  b.sculptPaint = false;
+  b.add('paint', GP.rbox, a, 0, 0.95, 1.05, 0.5, 0.06, 0.5, 0.35);                     // bande blanche
+  b.add('paint', GP.rbox, 0x67e8f9, 0, 1.08, 0.95, 0.46, 0.06, 0.32, 0.9);             // bulle
+  b.add('paint', GP.rbox, 0x1f2029, 0, 0.8, -0.28, 0.5, 0.14, 0.75);                    // selle
+  b.add('paint', GP.sphere, 0xfffbe6, 0, 0.82, 1.38, 0.16, 0.13, 0.06);                 // phare
+  b.add('paint', GP.sphere, 0xef4444, 0, 0.82, -1.3, 0.1, 0.06, 0.04);                  // feu arrière
+  // fourche + guidon aux mains du pilote
+  b.sym('metal', GP.cyl, 0xd8dde6, 0.13, 0.72, 0.98, 0.05, 0.75, 0.05, -0.35);
+  b.add('metal', GP.cyl, 0xd8dde6, 0, 1.02, 0.5, 0.035, 0.62, 0.035, 0, 0, Math.PI / 2);
+  b.sym('paint', GP.cyl, d, 0.27, 1.02, 0.46, 0.05, 0.16, 0.05, 0, 0, Math.PI / 2);
+  b.sym('metal', GP.cyl, 0xd8dde6, 0.12, 0.5, -1.0, 0.07, 0.6, 0.07, Math.PI / 2 - 0.15); // pots
+  b.add('paint', GP.rbox, d, 0, 0.42, -0.6, 0.12, 0.08, 0.9, 0.3);                     // bras oscillant
+  vehWheel(b, wheel, 0, r, 1.12, r, w, hi); vehWheel(b, wheel, 0, r, -1.0, r * 1.04, w * 1.2, hi);
+  b.sculptPaint = true; b.add('paint', GP.sphere, m, 0, r * 2 + 0.06, 1.12, w * 0.75, 0.1, r * 1.05); b.sculptPaint = false; // garde-boue
+  return b.build();
+}
+// Quad : quatre gros pneus, garde-boue enveloppants fondus dans la coque, porte-bagages, guidon
+function buildQuad(kart, wheel, hi) {
+  const b = new ModelBuilder(), m = KARTS[kart].color, d = 0x23232d;
+  b.forceBody = true; b.blend = 0.16; b.cellHi = 0.06; b.cellLo = 0.12;
+  const r = WHEEL_SHAPES[wheel][0] * 1.12, w = WHEEL_SHAPES[wheel][1] * 1.3, wx = 0.86 + (w - 0.44) * 0.5;
+  b.sculptPaint = true;
+  b.add('paint', GP.rbox, m, 0, 0.72, 0.05, 1.05, 0.42, 1.9);                          // coque
+  b.add('paint', GP.capsule, m, 0, 0.92, 0.5, 0.5, 0.7, 0.42, Math.PI / 2 - 0.2);      // réservoir
+  for (const z of [0.8, -0.8]) b.sym('paint', GP.sphere, m, wx * 0.97, r * 2 + 0.02, z, w * 0.6 + 0.06, 0.2, r * 1.2); // garde-boue
+  b.sym('paint', GP.capsule, m, wx * 0.55, 0.78, 0, 0.36, 1.2, 0.3, Math.PI / 2);      // marchepieds
+  b.sculptPaint = false;
+  b.add('paint', GP.rbox, 0x1f2029, 0, 0.98, -0.3, 0.55, 0.16, 0.8);                    // selle
+  for (const z of [1.25, -1.2]) {                                                       // porte-bagages
+    b.add('metal', GP.cyl, 0xd8dde6, 0, 1.12, z, 0.04, 1.2, 0.04, 0, 0, Math.PI / 2);
+    b.sym('metal', GP.cyl, 0xd8dde6, 0.55, 1.0, z, 0.04, 0.3, 0.04);
+  }
+  b.add('metal', GP.rbox, 0xd8dde6, 0, 0.62, 1.42, 1.1, 0.12, 0.12);                   // pare-chocs
+  b.sym('paint', GP.sphere, 0xfffbe6, 0.3, 0.88, 1.32, 0.12, 0.1, 0.05);               // phares
+  b.add('metal', GP.cyl, 0xd8dde6, 0, 1.05, 0.5, 0.035, 0.66, 0.035, 0, 0, Math.PI / 2);   // guidon
+  b.sym('paint', GP.cyl, d, 0.29, 1.05, 0.46, 0.05, 0.16, 0.05, 0, 0, Math.PI / 2);
+  b.add('metal', GP.cyl, 0xd8dde6, 0, 0.92, 0.62, 0.05, 0.3, 0.05, -0.5);
+  b.sym('metal', GP.cyl, 0xd8dde6, 0.3, 0.55, -1.35, 0.1, 0.45, 0.1, Math.PI / 2);     // pots
+  for (const [x, z] of [[wx, 0.8], [-wx, 0.8], [wx, -0.8], [-wx, -0.8]]) vehWheel(b, wheel, x, r, z, r, w, hi);
   return b.build();
 }
 // Kart dont la carrosserie vient de Blender : coque + garde-boue (un seul, posé et mis à l'échelle sur chaque roue)

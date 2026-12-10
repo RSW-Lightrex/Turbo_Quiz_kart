@@ -24,44 +24,62 @@ const SEL_CATS = [
   { key: 'c', el: '#selChars', list: () => CHARS, label: (x, i) => `${pic('c', i, `<span class="emo">${x.emoji}</span>`)}<b>${x.name}</b><small>${WEIGHTS[x.w].name}</small>` },
   // Skins du personnage choisi (la catégorie n'apparaît que s'il en a plus d'un)
   { key: 's', el: '#selSkins', list: () => skinsOf(myPick.c), label: (x, i) => `${pic('s' + myPick.c, i, `<span class="emo">${x.emoji || CHARS[myPick.c].emoji}</span>`)}<b>${x.name}</b><small>${x.desc || ''}</small>` },
-  { key: 'k', el: '#selKarts', list: () => KARTS.slice(0, 4), label: (x, i) => `${pic('k', i, `<i style="background:#${x.color.toString(16).padStart(6, '0')}"></i>`)}<b>${x.name}</b><small>${x.desc}</small>` },
+  { key: 'k', el: '#selKarts', list: () => VEHICLES.map(i => KARTS[i]), idx: n => VEHICLES[n], locked: n => !vehicleUnlocked(VEHICLES[n]),
+    label: (x, i) => `${pic('k', VEHICLES[i], `<i style="background:#${x.color.toString(16).padStart(6, '0')}"></i>`)}<b>${x.name}</b><small>${vehicleUnlocked(VEHICLES[i]) ? x.desc : '🔒 ' + x.unlock + ' courses'}</small>` },
   { key: 'w', el: '#selWheels', list: () => WHEELS, label: (x, i) => `${pic('w', i, '')}<b>${x.name}</b><small>${x.desc}</small>` },
   { key: 'g', el: '#selGliders', list: () => GLIDERS, label: (x, i) => `${pic('g', i, '')}<b>${x.name}</b>` }
 ];
 const catOn = ci => SEL_CATS[ci].key !== 's' || skinsOf(myPick.c).length > 1;
 function savePick() { localStorage.setItem('tqk_pick', JSON.stringify(myPick)); }
+// Position dans la liste ↔ valeur enregistrée dans myPick (les véhicules sautent la Comète)
+const catPos = cat => { const v = myPick[cat.key]; if (!cat.idx) return v | 0; const n = cat.list().map((_, i) => cat.idx(i)).indexOf(v); return n < 0 ? 0 : n; };
+const CAROUSEL = { k: 1, w: 1, g: 1 }; // véhicule, roues, planeur : colonnes qui défilent
 function renderSelect() {
   if ((myPick.s | 0) >= skinsOf(myPick.c).length) myPick.s = 0;
+  if (!vehicleUnlocked(myPick.k)) myPick.k = 0;
   SEL_CATS.forEach((cat, ci) => {
     const el = $(cat.el); el.innerHTML = '';
     el.parentElement.classList.toggle('hidden', !catOn(ci));
     el.parentElement.classList.toggle('focus', ci === SEL.cat);
-    cat.list().forEach((x, i) => {
+    const list = cat.list(), cur = catPos(cat), n = list.length;
+    const card = (i, cls) => {
       const d = document.createElement('div');
-      d.className = 'opt' + (myPick[cat.key] === i ? ' sel' : '');
-      d.innerHTML = cat.label(x, i);
+      d.className = 'opt ' + cls + (cat.locked && cat.locked(i) ? ' locked' : '');
+      d.innerHTML = cat.label(list[i], i);
       d.onclick = () => { SEL.cat = ci; selChoose(cat.key, i); };
-      el.appendChild(d);
-    });
+      return d;
+    };
+    if (CAROUSEL[cat.key]) {
+      const arrow = (txt, d) => { const a = document.createElement('button'); a.className = 'carr'; a.textContent = txt; a.onclick = () => { SEL.cat = ci; selStep(ci, d); }; return a; };
+      el.append(arrow('▲', -1), card((cur - 1 + n) % n, 'side'), card(cur, 'sel'), card((cur + 1) % n, 'side'), arrow('▼', 1));
+    } else list.forEach((x, i) => el.appendChild(card(i, i === cur ? 'sel' : '')));
   });
   const st = kStats({ kart: myPick.k, wheel: myPick.w, char: myPick.c }), bars = statBars(st);
   $('#selStats').innerHTML = Object.keys(bars).map(n => `<div class="stat"><span>${n}</span><div class="sbar"><div style="width:${Math.round(bars[n] * 100)}%"></div></div></div>`).join('');
   const ch = CHARS[myPick.c], sk = skinsOf(myPick.c)[myPick.s | 0];
   $('#selName').innerHTML = `${sk && myPick.s ? sk.name : ch.name} <small>${sk && myPick.s ? '' : ch.title}</small><div>${KARTS[myPick.k].name} · ${WHEELS[myPick.w].name} · ${GLIDERS[myPick.g].name}</div>`;
   const b = $('#btnReady'); b.textContent = SEL.ready ? '✅ Prêt ! (cliquer pour modifier)' : 'Prêt !'; b.classList.toggle('alt', SEL.ready);
-  setPreview(myPick, SEL.cat === 3);
+  setPreview(myPick, SEL_CATS[SEL.cat].key === 'g');
 }
 function selChoose(key, i) {
-  if (key === 'c' && myPick.c !== i) myPick.s = 0; // nouveau personnage : skin d'origine
-  myPick[key] = i; savePick();
+  const cat = SEL_CATS.find(c => c.key === key), x = cat.list()[i];
+  if (cat.locked && cat.locked(i)) { toast(`🔒 ${x.name} : termine ${x.unlock} courses pour le débloquer (${progRaces()} faites)`); sfx('bad'); return; }
+  const v = cat.idx ? cat.idx(i) : i;
+  if (key === 'c' && myPick.c !== v) myPick.s = 0; // nouveau personnage : skin d'origine
+  myPick[key] = v; savePick();
   if (SEL.ready) SEL.ready = false;
   toHost({ t: 'pick', p: myPick, ready: SEL.ready });
   renderSelect(); sfx('item');
 }
+// Élément suivant / précédent d'une catégorie (saute les véhicules verrouillés)
+function selStep(ci, d) {
+  const cat = SEL_CATS[ci], n = cat.list().length; let p = catPos(cat);
+  for (let t = 0; t < n; t++) { p = (p + d + n) % n; if (!cat.locked || !cat.locked(p)) break; }
+  selChoose(cat.key, p);
+}
 function selMove(dx, dy) {
   if (dy) { const n = SEL_CATS.length; do SEL.cat = (SEL.cat + dy + n) % n; while (!catOn(SEL.cat)); renderSelect(); return; }
-  const cat = SEL_CATS[SEL.cat], n = cat.list().length;
-  selChoose(cat.key, (myPick[cat.key] + dx + n) % n);
+  selStep(SEL.cat, dx);
 }
 function selToggleReady() {
   SEL.ready = !SEL.ready;
@@ -90,7 +108,8 @@ const localConn = { send: m => queueMicrotask(() => onMsg(m)) };
 function startHost(code, online) {
   isHost = true;
   host = new GameHost(code);
-  host.s = { cc: +$('#cCc').value, track: $('#cTrack').value, laps: +$('#cLaps').value,
+  const cup0 = cupOf($('#cCup').value);
+  host.s = { cc: +$('#cCc').value, track: cup0 ? cup0.tracks[0] : $('#cTrack').value, laps: +$('#cLaps').value, cup: $('#cCup').value, round: 0,
     bots: $('#cBots').value === 'auto' ? 'auto' : +$('#cBots').value };
   host.online = online;
   myId = host.addMember(localConn, myName, myPick);
@@ -194,7 +213,7 @@ function onMsg(m) {
         toast(`🦹 ${m.by} t'a volé ton kart ! Tu as maintenant : ${KARTS[m.k].name}`); sfx('hit');
       }
       break;
-    case 'end': showResults(m.res); break;
+    case 'end': showResults(m.res, m.gp); break;
   }
 }
 
@@ -218,8 +237,9 @@ function renderLobby() {
   }
   $('#lCount').textContent = `(${lobby.players.length} joueur${lobby.players.length > 1 ? 's' : ''} + ${nb} bots)`;
   const s = lobby.s;
-  $('#sCc').value = s.cc; $('#sTrack').value = s.track; $('#sLaps').value = s.laps; $('#sBots').value = s.bots;
-  for (const id of ['#sCc', '#sTrack', '#sLaps', '#sBots']) $(id).disabled = !host_;
+  $('#sCc').value = s.cc; $('#sTrack').value = s.track; $('#sLaps').value = s.laps; $('#sBots').value = s.bots; $('#sCup').value = s.cup || 'libre';
+  for (const id of ['#sCc', '#sTrack', '#sLaps', '#sBots', '#sCup']) $(id).disabled = !host_;
+  $('#sTrack').disabled = !host_ || !!cupOf(s.cup);
   const c = CCS[s.cc];
   $('#ccInfo').textContent = `${s.cc}cc : questions « ${QUESTION_LEVELS[c.qlvl]} », ${c.qtime} s pour répondre, recul de ${c.back} m si erreur.`;
   $('#btnStart').classList.toggle('hidden', !host_ || lobby.state !== 'lobby');
@@ -228,7 +248,7 @@ function renderLobby() {
     ? 'Partie solo hors-ligne contre 11 bots.' : 'Donne ce code à tes amis. Les places libres sont remplies par des bots (12 pilotes).';
 }
 function sendSettings() {
-  toHost({ t: 'settings', s: { cc: +$('#sCc').value, track: $('#sTrack').value, laps: +$('#sLaps').value,
+  toHost({ t: 'settings', s: { cc: +$('#sCc').value, track: $('#sTrack').value, laps: +$('#sLaps').value, cup: $('#sCup').value,
     bots: $('#sBots').value === 'auto' ? 'auto' : +$('#sBots').value } });
 }
 
@@ -421,12 +441,27 @@ const THEMES = {
     road: [0x666a74, 0x6c7079], kerb: [0xff5ca8, 0xffffff], skirt: 0xefd8a0, under: 0xc9a86a, wall: [0xffffff, 0x22c3ee], line: 0xffffff, marks: 'dashed' },
   snow: { top: 0x3f78cf, hor: 0xe8f2ff, bot: 0xdfe9f5, sunCol: 0xffffff, fog: 0xe1ecf8, near: 200, far: 1100, gy: -0.5,
     hemiSky: 0xffffff, hemiGround: 0x9fb4cf, sun: 0xffffff, ground: 'snow', abyss: 0x1a2a40,
-    road: [0x59606c, 0x5f6673], kerb: [0xe53935, 0xffffff], skirt: 0xeef4fb, under: 0xd5e1ee, wall: [0xffffff, 0xd63a3a], line: 0xffffff, marks: 'dashed' }
+    road: [0x59606c, 0x5f6673], kerb: [0xe53935, 0xffffff], skirt: 0xeef4fb, under: 0xd5e1ee, wall: [0xffffff, 0xd63a3a], line: 0xffffff, marks: 'dashed' },
+  // Prairie : collines vertes, ciel très bleu (style « jouet » saturé)
+  grass: { top: 0x1e7be8, hor: 0xd6f0ff, bot: 0x9fd2ff, sunCol: 0xfff2c8, fog: 0xd2ecff, near: 260, far: 1400, gy: -0.5,
+    hemiSky: 0xf4fbff, hemiGround: 0x6fae4a, sun: 0xfff4e0, ground: 'grass', abyss: 0x1f3a14,
+    road: [0x5d626d, 0x636873], kerb: [0xffffff, 0x2b7cff], skirt: 0x7cc456, under: 0x5a8f3a, wall: [0xffffff, 0x2b7cff], line: 0xffffff, marks: 'dashed' },
+  // Ville de nuit : ciel violet, néons, immeubles éclairés
+  night: { top: 0x0b0a2a, hor: 0x5b2a8c, bot: 0x120a24, sunCol: 0xff7ad9, fog: 0x2a1650, near: 160, far: 900, gy: -0.5,
+    hemiSky: 0x8a7cff, hemiGround: 0x1a1430, sun: 0xb9a8ff, ground: 'city', abyss: 0x05040c,
+    road: [0x2b2d38, 0x30323e], kerb: [0xff2fb4, 0x21e6ff], skirt: 0x3a3550, under: 0x1a1726, wall: [0x21e6ff, 0xff2fb4], line: 0xfff27a, marks: 'highway' }
+};
+// Variantes d'un thème (couleurs du ciel, ambiance) choisies par circuit
+const LOOKS = {
+  dusk: { top: 0x2b2a6e, hor: 0xff9a5a, bot: 0xffc48a, sunCol: 0xff7a3d, fog: 0xffb48a, hemiSky: 0xffd6b8, hemiGround: 0x6a4a7a, sun: 0xffb27a, wall: [0xffffff, 0xff7a3d] },
+  forest: { top: 0x2a86d8, hor: 0xcfeccd, fog: 0xbfe0c4, near: 140, far: 900, hemiGround: 0x3f7a2e },
+  garden: { kerb: [0xff6fb5, 0xffffff], wall: [0xffffff, 0xff6fb5] },
+  rain: { fog: 0x241a3e, near: 110, far: 700 }
 };
 
 // ---------- Construction du circuit ----------
 function buildWorld(T) {
-  const th = THEMES[T.theme], g = new THREE.Group(), dispose = [], anim = [];
+  const th = Object.assign({}, THEMES[T.theme], LOOKS[T.look] || {}), g = new THREE.Group(), dispose = [], anim = [];
   const D = o => { dispose.push(o); return o; };
   skyU.top.value.setHex(th.top); skyU.hor.value.setHex(th.hor); skyU.bot.value.setHex(th.bot); skyU.sunCol.value.setHex(th.sunCol);
   sky.visible = true;
@@ -434,7 +469,7 @@ function buildWorld(T) {
   // Éclairage par le ciel du circuit (reflets sur la peinture, le chrome, les yeux…)
   if (HQ) { if (scene.userData.envRT) scene.userData.envRT.dispose(); scene.userData.envRT = makeSkyEnv(th.top, th.hor, th.bot, th.sunCol, th.hemiGround); scene.environment = scene.userData.envRT.texture; }
   hemi.color.setHex(th.hemiSky); hemi.groundColor.setHex(th.hemiGround); sun.color.setHex(th.sun);
-  sun.intensity = T.theme === 'lava' ? 0.75 : T.solid ? 1.25 : 0.95;
+  sun.intensity = T.theme === 'night' ? 0.45 : T.theme === 'lava' ? 0.75 : T.solid ? 1.25 : 0.95;
   hemi.intensity = T.solid ? 0.8 : 0.75;
 
   // Sol : mer, lave, ou terrain (sable / plage / neige) pour les circuits au sol
@@ -744,7 +779,7 @@ function onSnap(m) {
     const e = R.ents.get(a[0]);
     if (!e) continue;
     e.flags = a[6]; e.lap = a[7]; e.idx = a[8];
-    const kk = a[5] & 7, ww = a[5] >> 3;
+    const kk = a[5] & 15, ww = a[5] >> 4;
     if (e.kart !== kk || e.wheel !== ww) {
       e.kart = kk; e.wheel = ww; setKartBody(e.vis, kk, ww);
       if (e === R.me) { R.k.kart = kk; R.k.wheel = ww; }
@@ -1289,7 +1324,8 @@ function finishQuiz(ok) {
 function closeQuiz() { $('#quiz').classList.add('hidden'); }
 
 // ---------- Résultats ----------
-function showResults(res) {
+function showResults(res, gp) {
+  for (const k of addRaceDone()) setTimeout(() => { toast(`🔓 Nouveau véhicule débloqué : ${k.name} !`); sfx('ultra'); }, 1200);
   closeQuiz();
   if (R) { R.mode = 'done'; }
   banner('');
@@ -1300,7 +1336,19 @@ function showResults(res) {
       `<td>${KARTS[r.kart].name}</td><td>${r.time != null ? fmtTime(r.time) : '—'}</td>`;
     tb.appendChild(tr);
   });
+  // Grand Prix : classement cumulé de la coupe
+  const gb = $('#gpBox'), cup = gp && cupOf(gp.cup);
+  gb.classList.toggle('hidden', !cup);
+  if (cup) {
+    $('#gpTitle').textContent = `${cup.icon} ${cup.name} — course ${gp.round + 1}/4`;
+    $('#gpTable').innerHTML = gp.list.map((g, i) => `<tr class="${g.id === myId ? 'me' : ''}"><td>${i + 1}</td><td>${CHARS[g.char] ? CHARS[g.char].emoji + ' ' : ''}${g.name}</td><td class="pts">+${g.last}</td><td class="pts"><b>${g.pts}</b></td></tr>`).join('');
+    if (gp.round === 3) { const me = gp.list.findIndex(g => g.id === myId); if (me >= 0) setTimeout(() => toast(me < 3 ? `🏆 ${['1re', '2e', '3e'][me]} place de la ${cup.name} !` : `${cup.name} terminée : ${me + 1}e`), 600); }
+  }
+  const more = cup && gp.round < 3;
+  $('#btnNext').classList.toggle('hidden', !isHost || !more);
+  $('#btnNext').textContent = more ? `Course suivante (${gp.round + 2}/4) : ${TRACK_DEFS[cup.tracks[gp.round + 1]].name}` : '';
   $('#btnAgain').classList.toggle('hidden', !isHost);
+  $('#btnAgain').textContent = more ? 'Abandonner la coupe' : 'Retour au salon';
   $('#resWait').classList.toggle('hidden', isHost);
   show('results');
 }
@@ -1333,8 +1381,9 @@ $('#joinCode').addEventListener('keydown', e => { if (e.key === 'Enter') joinRoo
 $('#btnStart').onclick = () => toHost({ t: 'start' });
 $('#btnLeave').onclick = () => quitToHome('');
 $('#btnAgain').onclick = () => toHost({ t: 'lobby' });
+$('#btnNext').onclick = () => toHost({ t: 'next' });
 $('#btnCopy').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(lobby.code); toast('Code copié !'); };
-for (const id of ['#sCc', '#sTrack', '#sLaps', '#sBots']) $(id).onchange = sendSettings;
+for (const id of ['#sCc', '#sTrack', '#sLaps', '#sBots', '#sCup']) $(id).onchange = sendSettings;
 show('home');
 
 function updateSelectTimer(now) {
