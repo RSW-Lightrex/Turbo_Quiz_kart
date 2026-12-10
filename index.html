@@ -27,12 +27,14 @@
   <div id="homeCreate" class="sidecard hidden">
     <div class="cardtitle">Créer une partie</div>
     <div class="ccrow" data-for="cCc"></div>
+    <div class="emblems cups" data-for="cCup"></div>
     <div class="emblems" data-for="cTrack"></div>
     <div class="trackcard" data-for="cTrack"></div>
     <div class="chiprow"><span>Tours</span><div class="chips" data-for="cLaps"></div></div>
     <div class="chiprow"><span>Bots</span><div class="chips" data-for="cBots"></div></div>
     <div class="hiddenselects">
       <select id="cCc"><option value="50">50cc</option><option value="100">100cc</option><option value="150" selected>150cc</option><option value="200">200cc</option></select>
+      <select id="cCup"><option value="feuille">Coupe Feuille</option><option value="etoile">Coupe Étoile</option><option value="eclair">Coupe Éclair</option><option value="couronne">Coupe Couronne</option><option value="libre">Course libre</option></select>
       <select id="cTrack"><option value="nuages">Circuit des Nuages</option><option value="volcan">Cratère Volcanique</option><option value="desert">Autoroute du Désert</option><option value="plage">Plage Tropicale</option><option value="neige">Pic Enneigé</option></select>
       <select id="cLaps"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select>
       <select id="cBots"><option value="auto">Auto</option><option value="0">Facile</option><option value="1">Moyen</option><option value="2">Difficile</option><option value="3">Expert</option></select>
@@ -70,12 +72,14 @@
       <div><div class="cardtitle small">Pilotes <span id="lCount"></span></div><ul id="lPlayers" class="plist"></ul></div>
       <div>
         <div class="ccrow" data-for="sCc"></div>
+        <div class="emblems cups" data-for="sCup"></div>
         <div class="emblems" data-for="sTrack"></div>
         <div class="trackcard" data-for="sTrack"></div>
         <div class="chiprow"><span>Tours</span><div class="chips" data-for="sLaps"></div></div>
         <div class="chiprow"><span>Bots</span><div class="chips" data-for="sBots"></div></div>
         <div class="hiddenselects">
           <select id="sCc"><option value="50">50cc</option><option value="100">100cc</option><option value="150">150cc</option><option value="200">200cc</option></select>
+          <select id="sCup"><option value="feuille">Coupe Feuille</option><option value="etoile">Coupe Étoile</option><option value="eclair">Coupe Éclair</option><option value="couronne">Coupe Couronne</option><option value="libre">Course libre</option></select>
           <select id="sTrack"><option value="nuages">Circuit des Nuages</option><option value="volcan">Cratère Volcanique</option><option value="desert">Autoroute du Désert</option><option value="plage">Plage Tropicale</option><option value="neige">Pic Enneigé</option></select>
           <select id="sLaps"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
           <select id="sBots"><option value="auto">Auto</option><option value="0">Facile</option><option value="1">Moyen</option><option value="2">Difficile</option><option value="3">Expert</option></select>
@@ -97,9 +101,11 @@
     <div class="selhead"><h2>Choisis ton pilote</h2><div id="selTimer" class="seltimer">30</div></div>
     <div class="cat"><div class="cattitle">Personnage</div><div id="selChars" class="opts chars"></div></div>
     <div class="cat" id="selSkinCat"><div class="cattitle">Skin</div><div id="selSkins" class="opts"></div></div>
-    <div class="cat"><div class="cattitle">Kart</div><div id="selKarts" class="opts karts4"></div></div>
-    <div class="cat"><div class="cattitle">Roues</div><div id="selWheels" class="opts karts4"></div></div>
-    <div class="cat"><div class="cattitle">Planeur</div><div id="selGliders" class="opts karts4"></div></div>
+    <div class="garage">
+      <div class="cat"><div class="cattitle">Véhicule</div><div id="selKarts" class="carousel"></div></div>
+      <div class="cat"><div class="cattitle">Roues</div><div id="selWheels" class="carousel"></div></div>
+      <div class="cat"><div class="cattitle">Planeur</div><div id="selGliders" class="carousel"></div></div>
+    </div>
     <button id="btnReady" class="big go">Prêt !</button>
     <div id="selPlayers" class="selplayers"></div>
     <div class="selhelp"><span class="kbd">← →</span> choisir <span class="kbd">↑ ↓</span> catégorie <span class="kbd">Entrée</span> prêt — Manette : croix / stick, A prêt</div>
@@ -157,7 +163,9 @@
   <div class="panel">
     <h1>Résultats</h1>
     <table id="resTable"></table>
+    <div id="gpBox" class="gpbox hidden"><h2 id="gpTitle"></h2><table id="gpTable"></table></div>
     <div class="row">
+      <button id="btnNext" class="big go hidden">Course suivante</button>
       <button id="btnAgain" class="big">Retour au salon</button>
       <span id="resWait" class="sub hidden">En attente de l'hôte…</span>
     </div>
@@ -217,6 +225,7 @@
 <script src="assets/audio/amb-desert-vent.js"></script>
 <script src="assets/audio/amb-plage-vagues.js"></script>
 <script src="assets/audio/amb-neige-vent.js"></script>
+<script src="assets/audio/amb-rain-street.js"></script>
 <script src="js/ui.js"></script>
 </body>
 </html>

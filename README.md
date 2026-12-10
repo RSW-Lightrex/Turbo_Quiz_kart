@@ -38,7 +38,16 @@ Quand l'hôte lance la course, chacun a 30 s pour choisir (la course part dès q
 La manette vibre (si le navigateur le permet) quand tu es touché, que tu atterris ou que tu déclenches un turbo.
 
 ## Circuits
-5 circuits :
+16 circuits répartis en **4 coupes** de 4 courses (mode Grand Prix : points 15, 12, 10… et classement cumulé après chaque course), ou en **course libre** :
+- 🍃 **Coupe Feuille** : Prairie Joyeuse, Plage Tropicale, Circuit des Nuages, Autoroute du Désert
+- ⭐ **Coupe Étoile** : Forêt Mousse, Lagon Corail, Canyon Rouge, Pic Enneigé
+- ⚡ **Coupe Éclair** : Ville Néon, Château des Nuages, Glacier Bleu, Cratère Volcanique
+- 👑 **Coupe Couronne** : Jardin des Fleurs, Métropole Turbo, Route du Crépuscule, Fournaise
+
+Véhicules : 4 karts au départ ; **quads et motos** se débloquent au fil des courses terminées (Quad Dune : 2, Moto Éclair : 4, Quad Tonnerre : 6, Moto Néon : 9).
+Les tracés générés viennent de `node tools/gen-tracks.cjs`.
+
+Quelques circuits marquants :
 - **Circuit des Nuages** : un 8 suspendu dans le ciel, avec un pont où la route passe au-dessus d'elle-même, des arcs-en-ciel et des montgolfières.
 - **Cratère Volcanique** : montée en spirale autour du volcan (coulées de lave), sortie en pont au-dessus du premier tour, saut au-dessus de la lave.
 - **Autoroute du Désert** : lignes droites avec camions (un choc = tête-à-queue), dunes, pyramides, oasis, canyon.
