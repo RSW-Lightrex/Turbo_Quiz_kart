@@ -22,6 +22,18 @@ function trackCenter(T) {
   return { cx, cz, R };
 }
 
+// Carte de normales de vaguelettes (bruit lissé), pour l'eau
+function waterNormalTex(size) {
+  const h = new Float32Array(size * size);
+  for (let k = 0; k < 6; k++) { const f = (k + 1) * 2, ph = Math.random() * 6, ph2 = Math.random() * 6, a = 1 / (k + 1);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) h[y * size + x] += a * Math.sin((x / size) * Math.PI * 2 * f + ph + Math.sin((y / size) * Math.PI * 2 * (f - 1) + ph2)); }
+  const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d'), img = g.createImageData(size, size), H = (x, y) => h[((y + size) % size) * size + (x + size) % size];
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) { const dx = (H(x + 1, y) - H(x - 1, y)) * 0.8, dy = (H(x, y + 1) - H(x, y - 1)) * 0.8, l = Math.hypot(dx, dy, 1), o = (y * size + x) * 4;
+    img.data[o] = (-dx / l * 0.5 + 0.5) * 255; img.data[o + 1] = (-dy / l * 0.5 + 0.5) * 255; img.data[o + 2] = (1 / l * 0.5 + 0.5) * 255; img.data[o + 3] = 255; }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
+
 // ---------- Relief des circuits au sol ----------
 // Une grille de hauteurs suit la route : épaulements à sa hauteur, pentes douces autour, falaises entre deux
 // niveaux de lacets (jamais au-dessus d'une route), canyon creusé aux trous, dunes / collines au loin.
@@ -94,7 +106,13 @@ function buildGround(T, th, g, D, anim) {
       for (let i = 0; i < 120; i++) { x.strokeStyle = `rgba(255,255,255,${0.1 + Math.random() * 0.2})`; x.lineWidth = 2; const yy = Math.random() * w, xx = Math.random() * w; x.beginPath(); x.moveTo(xx, yy); x.quadraticCurveTo(xx + 10, yy - 4, xx + 22, yy); x.stroke(); }
     }, true));
     water.repeat.set(90, 90);
-    const sea = new THREE.Mesh(D(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2)), D(new THREE.MeshPhongMaterial({ map: water, shininess: 120, specular: 0xbfe8ff })));
+    let seaM;
+    if (HQ) { // eau qui reflète le ciel : deux cartes de vaguelettes qui défilent en sens contraire
+      const wn = D(waterNormalTex(256)); wn.repeat.set(160, 160);
+      seaM = new THREE.MeshStandardMaterial({ color: 0x1aa7d8, map: water, normalMap: wn, normalScale: new THREE.Vector2(0.55, 0.55), roughness: 0.06, metalness: 0.0, envMapIntensity: 1.35 });
+      anim.push(dt => { wn.offset.x += dt * 0.012; wn.offset.y -= dt * 0.009; });
+    } else seaM = new THREE.MeshPhongMaterial({ map: water, shininess: 120, specular: 0xbfe8ff });
+    const sea = new THREE.Mesh(D(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2)), D(seaM));
     sea.position.y = th.gy - 0.6; g.add(sea);
     anim.push(dt => { water.offset.x += dt * 0.015; water.offset.y += dt * 0.008; });
     const sandT = D(noiseCanvasTex(256, [240, 216, 160], 26, null, true));
@@ -292,7 +310,7 @@ function groundDecor(T, th, g, D, anim) {
       if (Math.random() < 0.6) neon.push([x, y + h + 0.6, z, w * 0.9, 0.8, 0.8, 0, blds[blds.length - 1][7], NC[(Math.random() * NC.length) | 0]]); });
     for (let k = 0; k < 70; k++) { const a = k / 70 * 6.28, r = rnd(R + 220, R + 520), w = rnd(30, 70), h = rnd(80, 240); sky.push([cx + Math.cos(a) * r, gy + h / 2, cz + Math.sin(a) * r, w, h, w, 0, Math.random() * 6]); }
     inst(new THREE.BoxGeometry(1, 1, 1), bm, blds, true); inst(new THREE.BoxGeometry(1, 1, 1), bm, sky);
-    inst(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), neon);
+    { const nm = new THREE.MeshBasicMaterial(); if (HQ) nm.color.setScalar(2.6); inst(new THREE.BoxGeometry(1, 1, 1), nm, neon); } // > 1 : le halo s'allume
     if (T.look === 'rain') anim.push(dt => { const n = dt * 120 * EMIT; for (let i = 0; i < n; i++) SMOKE.emit(camera.position.x + rnd(-40, 40), camera.position.y + rnd(8, 22), camera.position.z + rnd(-40, 40), 0, -rnd(28, 34), 0, 0x9fc4ff, 0.55, 0.08, 0.9, 0, 0); });
   } else {
     // Neige : sapins enneigés, montagnes au loin, bonhommes de neige, chute de neige
@@ -406,7 +424,7 @@ function landmarks(T, th, g, D, anim) {
       p.position.set(vx + Math.cos(a) * rm, gy + Hh / 2, vz + Math.sin(a) * rm); p.rotation.order = 'YXZ'; p.rotation.y = Math.PI / 2 - a; p.rotation.x = -slope; g.add(p);
     }
     anim.push(dt => { fallTex.offset.y += dt * 0.35; });
-    if (HQ) { const L = new THREE.PointLight(0xff6a20, 2.2, 420, 1.4); L.position.set(vx, gy + Hh + 8, vz); g.add(L); anim.push((dt, now) => { L.intensity = 2 + Math.sin(now * 0.007) * 0.3 + Math.random() * 0.2; }); }
+    if (HQ) { const L = new THREE.PointLight(0xff6a20, 1.1, 320, 1.6); L.position.set(vx, gy + Hh + 8, vz); g.add(L); anim.push((dt, now) => { L.intensity = 1.0 + Math.sin(now * 0.007) * 0.15 + Math.random() * 0.1; }); }
     const cr = [];
     for (let k = 0; k < (HQ ? 90 : 45); k++) { const a = Math.random() * 6.28, r = rnd(50, 520), x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r; if (!clear(x, z, 4) || Math.hypot(x - vx, z - vz) < rb + 6) continue; const h = rnd(4, 15); cr.push([x, gy + h / 2 - 1, z, h * 0.22, h, h * 0.22, rnd(-0.35, 0.35), Math.random() * 6]); }
     inst(new THREE.ConeGeometry(1, 1, 5), new THREE.MeshPhongMaterial({ color: 0x2b1240, emissive: 0x3a0a55, shininess: 120, specular: 0xd8b4fe, flatShading: true }), cr, true);
@@ -523,5 +541,121 @@ function landmarks(T, th, g, D, anim) {
     });
     let o = null; for (let t = 0; t < 120 && !o; t++) { const x = cx + rnd(-R * 0.5, R * 0.5), z = cz + rnd(-R * 0.5, R * 0.5); if (clear(x, z, 26)) o = { x, z }; }
     if (o) mesh(new THREE.CircleGeometry(24, 40).rotateX(-Math.PI / 2), new THREE.MeshPhongMaterial({ color: 0xbfe6ff, shininess: 160, specular: 0xffffff, transparent: true, opacity: 0.92 }), o.x, GH(o.x, o.z) + 0.12, o.z, false);
+  }
+}
+
+// =================== Habillage de piste (tous les circuits) ===================
+// Portiques à banderoles, tribunes de spectateurs animés au départ, panneaux de virage à chevrons, piles de pneus.
+function trackDress(T, th, g, D, anim) {
+  const N = T.N, gy = th.gy, GH = (x, z) => T.groundH ? T.groundH(x, z) : gy, rnd = (a, b) => a + Math.random() * (b - a);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sv = new THREE.Vector3(), pv = new THREE.Vector3(), eu = new THREE.Euler(), col = new THREE.Color();
+  const inst = (geo, mat, list, shadow) => {
+    if (!list.length) return null;
+    const im = new THREE.InstancedMesh(D(geo), D(mat), list.length);
+    list.forEach((t, i) => { eu.set(t[6] || 0, t[7] || 0, t[9] || 0); q.setFromEuler(eu); im.setMatrixAt(i, m4.compose(pv.set(t[0], t[1], t[2]), q, sv.set(t[3], t[4], t[5]))); if (t[8] !== undefined) im.setColorAt(i, col.setHex(t[8])); });
+    im.castShadow = !!shadow && HQ; im.receiveShadow = HQ; g.add(im); return im;
+  };
+  const busy = i => T.gap[i] || T.ramp[i] || T.pad[i];
+  const W1 = th.wall ? th.wall[1] : 0x2b7cff, hex = c => '#' + c.toString(16).padStart(6, '0');
+  // --- Portiques à banderoles (tous les ~330 m) ---
+  const banTex = D(canvasTex(512, 96, (x, w, h) => {
+    const gr = x.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, hex(W1)); gr.addColorStop(0.5, '#1e1b4b'); gr.addColorStop(1, hex(W1)); x.fillStyle = gr; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < 32; i++) { x.fillStyle = (i & 1) ? '#111' : '#fff'; x.fillRect(i * 16, 0, 16, 10); x.fillStyle = (i & 1) ? '#fff' : '#111'; x.fillRect(i * 16, h - 10, 16, 10); }
+    x.fillStyle = '#ffd21f'; x.font = 'italic 900 50px sans-serif'; x.textAlign = 'center'; x.fillText('★ TURBO QUIZ ★', w / 2, 66);
+  }));
+  const banM = D(new THREE.MeshLambertMaterial({ map: banTex, side: THREE.DoubleSide, emissive: 0x222222 }));
+  const pil = [];
+  for (let d = 330; d < T.L - 150; d += 330) {
+    let i = Math.round(d / T.step) % N, guard = 0; while ((busy(i) || busy((i + 3) % N)) && guard++ < 40) i = (i + 2) % N;
+    const w = T.w[i] + 2.4, a = T.ang[i];
+    const ban = new THREE.Mesh(D(new THREE.PlaneGeometry(w * 2, 1.9)), banM); ban.position.set(T.x[i], T.y[i] + 7.2, T.z[i]); ban.rotation.y = a; g.add(ban);
+    for (const sd of [1, -1]) { const x = T.x[i] + T.nx[i] * w * sd, z = T.z[i] + T.nz[i] * w * sd, base = T.solid ? Math.min(T.y[i], GH(x, z)) : T.y[i] - 0.2, top = T.y[i] + 8.2;
+      pil.push([x, (base + top) / 2, z, 0.55, top - base, 0.55, 0, a, W1]); }
+    pil.push([T.x[i], T.y[i] + 8.3, T.z[i], w * 2 + 0.6, 0.35, 0.5, 0, a, 0xd8dde6]);
+  }
+  inst(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), pil, true);
+  // --- Panneaux à chevrons à l'extérieur des virages serrés ---
+  const chevTex = D(canvasTex(128, 64, (x, w, h) => { x.fillStyle = '#e11d48'; x.fillRect(0, 0, w, h); x.fillStyle = '#fff'; for (let k = 0; k < 3; k++) { const o = 16 + k * 36; x.beginPath(); x.moveTo(o, 8); x.lineTo(o + 22, h / 2); x.lineTo(o, h - 8); x.lineTo(o + 12, h - 8); x.lineTo(o + 34, h / 2); x.lineTo(o + 12, 8); x.fill(); } }));
+  const chevL = [], chevR = [];
+  for (let i = 0, last = -99; i < N; i += 3) {
+    if (T.curv[i] < 0.65 || busy(i) || !T.wall[i] || i - last < 5) continue;
+    const turnL = wrapAngle(T.ang[(i + 8) % N] - T.ang[i]) > 0, sd = turnL ? -1 : 1, off = (T.w[i] + 1.25) * sd; // panneau à l'extérieur
+    (turnL ? chevL : chevR).push([T.x[i] + T.nx[i] * off, T.y[i] + 1.55, T.z[i] + T.nz[i] * off, 2.2, 1.1, 1, 0, T.ang[i] + Math.PI + (turnL ? 0 : Math.PI)]);
+    last = i;
+  }
+  const chevG = new THREE.PlaneGeometry(1, 1);
+  inst(chevG, new THREE.MeshLambertMaterial({ map: chevTex, side: THREE.DoubleSide }), chevL);
+  const chevG2 = new THREE.PlaneGeometry(1, 1); chevG2.scale(-1, 1, 1);
+  inst(chevG2, new THREE.MeshLambertMaterial({ map: chevTex, side: THREE.DoubleSide }), chevR);
+  // --- Piles de pneus derrière le mur, aux virages les plus serrés (circuits au sol) ---
+  if (T.solid) {
+    const tires = [];
+    for (let i = 0, last = -99; i < N; i += 2) {
+      if (T.curv[i] < 0.9 || busy(i) || i - last < 14) continue;
+      const turnL = wrapAngle(T.ang[(i + 8) % N] - T.ang[i]) > 0, sd = turnL ? -1 : 1;
+      for (let s = -2; s <= 2; s++) {
+        const j = (i + s * 2 + N) % N, off = (T.w[j] + 3.2) * sd, x = T.x[j] + T.nx[j] * off, z = T.z[j] + T.nz[j] * off, y = Math.max(GH(x, z), T.y[j] - 0.4);
+        for (let h = 0; h < 3; h++) tires.push([x, y + 0.2 + h * 0.36, z, 0.55, 0.55, 0.9, Math.PI / 2, 0, h === 2 ? W1 : 0x1b1b1f]);
+      }
+      last = i;
+    }
+    inst(new THREE.TorusGeometry(0.62, 0.26, 8, 16), new THREE.MeshLambertMaterial(), tires, true);
+  }
+  // --- Herbe : touffes de brins qui ondulent au vent (prairie, plage, désert) ---
+  const GRASS = { grass: [0x2f7d2a, 0x9be05a, 1], beach: [0x7a8a3a, 0xd8d27a, 0.45], sand: [0x6b5a2e, 0xb8a060, 0.3] }[th.ground];
+  if (GRASS) {
+    const pos = [], colA = [], base = new THREE.Color(GRASS[0]), tip = new THREE.Color(GRASS[1]);
+    for (let b = 0; b < 6; b++) { // une touffe = 6 brins (triangles) en éventail
+      const a = b / 6 * Math.PI * 2 + 0.3, lean = 0.35, ox = Math.cos(a) * 0.08, oz = Math.sin(a) * 0.08, w = 0.07, h = 0.75 + (b % 3) * 0.2;
+      const px = -Math.sin(a) * w, pz = Math.cos(a) * w;
+      pos.push(ox + px, 0, oz + pz, ox - px, 0, oz - pz, ox + Math.cos(a) * lean, h, oz + Math.sin(a) * lean);
+      colA.push(base.r, base.g, base.b, base.r, base.g, base.b, tip.r, tip.g, tip.b);
+    }
+    const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setAttribute('color', new THREE.Float32BufferAttribute(colA, 3)); gg.computeVertexNormals();
+    const list = [], n = Math.round((HQ ? 11000 : 3000) * GRASS[2]);
+    let tries = 0;
+    while (list.length < n && tries++ < n * 6) {
+      const i = (Math.random() * N) | 0, sd = Math.random() < 0.5 ? 1 : -1, off = T.w[i] + 1.6 + Math.pow(Math.random(), 2.2) * 30;
+      const x = T.x[i] + T.nx[i] * off * sd, z = T.z[i] + T.nz[i] * off * sd;
+      let near = false; for (let o = -24; o <= 24; o += 6) { const j = (i + o + N) % N; if (Math.hypot(T.x[j] - x, T.z[j] - z) < T.w[j] + 1.4) { near = true; break; } }
+      if (near) continue;
+      const k = rnd(0.9, 1.8); list.push([x, GH(x, z), z, k, k * rnd(0.8, 1.3), k, 0, Math.random() * 6]);
+    }
+    const gm = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), GU = { time: { value: 0 } };
+    gm.onBeforeCompile = sh => { sh.uniforms.time = GU.time; sh.vertexShader = 'uniform float time;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+      `#include <begin_vertex>
+      vec4 wp = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+      float sway = sin(time * 2.2 + wp.x * 0.15 + wp.z * 0.11) * 0.18 + sin(time * 5.3 + wp.x * 0.7) * 0.05;
+      transformed.x += sway * position.y; transformed.z += sway * 0.6 * position.y;`); };
+    gm.customProgramCacheKey = () => 'grass';
+    const gi = inst(gg, gm, list); if (gi) gi.receiveShadow = false;
+    anim.push((dt, now) => { GU.time.value = now * 0.001; });
+  }
+  // --- Tribunes au départ, avec une foule qui saute (animée dans le shader) ---
+  if (T.solid) {
+    const crowd = [], stands = [], CC = [0xef4444, 0xfacc15, 0x3b82f6, 0x22c55e, 0xf472b6, 0xffffff, 0xa855f7, 0xf97316];
+    for (const sd of [1, -1]) for (const o of [-18, 0, 18]) {
+      const i = (o / T.step + N) % N | 0, off = (T.w[i] + 9) * sd, x = T.x[i] + T.nx[i] * off, z = T.z[i] + T.nz[i] * off, a = T.ang[i];
+      let ok = true; for (let j = 0; j < N; j += 3) { const oo = Math.abs(j - i); if (oo < 20 || N - oo < 20) continue; if (Math.hypot(T.x[j] - x, T.z[j] - z) < T.w[j] + 10) { ok = false; break; } }
+      if (!ok) continue;
+      const y0 = Math.max(GH(x, z), T.y[i] - 0.3);
+      for (let r = 0; r < 4; r++) {
+        const rx = x + T.nx[i] * sd * r * 1.6, rz = z + T.nz[i] * sd * r * 1.6, ry = y0 + 0.5 + r * 0.9;
+        stands.push([rx, ry - 0.25 + 0.0, rz, 17, 0.5 + r * 0.0, 1.6, 0, a, 0x9aa3b5]);
+        for (let p = -7; p <= 7; p++) {
+          if (Math.random() < 0.12) continue;
+          const px = rx + Math.sin(a) * p * 1.1, pz = rz + Math.cos(a) * p * 1.1;
+          crowd.push([px, ry + 0.45, pz, 0.24, 0.36, 0.24, 0, 0, CC[(Math.random() * CC.length) | 0]]);
+        }
+      }
+      stands.push([x + T.nx[i] * sd * 3.2, y0 + 5.6, z + T.nz[i] * sd * 3.2, 18, 0.25, 7.5, sd * 0.15, a, W1]); // toit
+    }
+    inst(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), stands, true);
+    const cm = new THREE.MeshLambertMaterial(), U = { time: { value: 0 } };
+    if (renderer.capabilities.isWebGL2) cm.onBeforeCompile = sh => { sh.uniforms.time = U.time; sh.vertexShader = 'uniform float time;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n  float ph = float(gl_InstanceID) * 1.7; transformed.y += abs(sin(time * 7.0 + ph)) * 0.35 * step(0.5, fract(ph * 0.37));'); };
+    cm.customProgramCacheKey = () => 'crowd';
+    inst(new THREE.CapsuleGeometry(1, 1, 3, 8), cm, crowd);
+    anim.push((dt, now) => { U.time.value = now * 0.001; });
   }
 }

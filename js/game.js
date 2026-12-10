@@ -189,10 +189,11 @@ function stepKart(k, inp, dt, T, ccMul) {
   else if (k.drift) {
     // Drift contrôlable : le stick règle la courbe de 0.2 (large) à 1.1 (serré) fois le virage normal,
     // avec un lissage pour éviter les à-coups. Serrer charge le turbo plus vite.
+    // Contre-braquer (flèche / stick à l'opposé du dérapage) ouvre la courbe jusqu'à presque tout droit ;
+    // braquer dans le sens du dérapage la resserre. Réponse rapide pour pouvoir corriger en plein virage.
     const a = steer * k.ddir;
-    k.dsteer += (a - k.dsteer) * Math.min(1, dt * 4);
-    // Courbe de drift plus douce : de 0,12 (large) à 0,75 (serré) fois le virage normal
-    turn = s.turn * k.ddir * (0.43 + 0.32 * k.dsteer);
+    k.dsteer += (a - k.dsteer) * Math.min(1, dt * 9);
+    turn = s.turn * k.ddir * (k.dsteer >= 0 ? 0.45 + 0.45 * k.dsteer : 0.45 + 0.42 * k.dsteer);
     k.dch += dt * s.drift * (k.dsteer > 0.3 ? 1.45 : k.dsteer < -0.3 ? 0.85 : 1.1);
     k.v -= k.v * 0.04 * dt;
   } else turn = s.turn * steer;

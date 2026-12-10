@@ -376,6 +376,25 @@ function noiseTex(size, base, spread, specks) {
     for (let i = 0; i < specks; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '0,0,0' : '255,255,255'},.12)`; g.fillRect(Math.random() * w, Math.random() * w, 2, 2); }
   }, true);
 }
+// Asphalte détaillé : granulats, nuances, fissures fines + carte de relief (normal map) tirée de la même image
+function asphaltSet(size) {
+  const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d');
+  g.fillStyle = '#bdbdbd'; g.fillRect(0, 0, size, size);
+  for (let i = 0; i < 70; i++) { const r = 20 + Math.random() * 70, x = Math.random() * size, y = Math.random() * size, gr = g.createRadialGradient(x, y, 0, x, y, r);
+    const v = Math.random() < 0.5 ? '0,0,0' : '255,255,255'; gr.addColorStop(0, `rgba(${v},.08)`); gr.addColorStop(1, `rgba(${v},0)`); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
+  for (let i = 0; i < size * size / 14; i++) { const l = Math.random(); g.fillStyle = l < 0.5 ? `rgba(60,60,60,${0.08 + l * 0.18})` : `rgba(255,255,255,${(l - 0.5) * 0.22})`; const s = 1 + Math.random() * 1.4; g.fillRect(Math.random() * size, Math.random() * size, s, s); }
+  g.strokeStyle = 'rgba(30,30,30,.45)'; g.lineWidth = 1;
+  for (let k = 0; k < 7; k++) { let x = Math.random() * size, y = Math.random() * size; g.beginPath(); g.moveTo(x, y); for (let s = 0; s < 14; s++) { x += (Math.random() - 0.5) * 22; y += (Math.random() - 0.3) * 18; g.lineTo(x, y); } g.stroke(); }
+  const img = g.getImageData(0, 0, size, size).data, n = document.createElement('canvas'); n.width = n.height = size;
+  const ng = n.getContext('2d'), out = ng.createImageData(size, size), H = (x, y) => img[(((y + size) % size) * size + ((x + size) % size)) * 4] / 255;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const dx = (H(x + 1, y) - H(x - 1, y)) * 3, dy = (H(x, y + 1) - H(x, y - 1)) * 3, l = Math.hypot(dx, dy, 1), o = (y * size + x) * 4;
+    out.data[o] = (-dx / l * 0.5 + 0.5) * 255; out.data[o + 1] = (-dy / l * 0.5 + 0.5) * 255; out.data[o + 2] = (1 / l * 0.5 + 0.5) * 255; out.data[o + 3] = 255;
+  }
+  ng.putImageData(out, 0, 0);
+  const mk = (cv, srgb) => { const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = HQ ? 8 : 1; if (srgb) t.encoding = THREE.sRGBEncoding; return t; };
+  return { map: mk(c, true), normal: mk(n, false) };
+}
 function stripeTex(c1, c2) {
   return canvasTex(64, 16, (g, w, h) => { for (let i = 0; i < 8; i++) { g.fillStyle = i & 1 ? c2 : c1; g.fillRect(i * 8, 0, 8, h); } });
 }
@@ -468,6 +487,7 @@ function buildWorld(T) {
   scene.fog = new THREE.Fog(th.fog, th.near, th.far);
   // Éclairage par le ciel du circuit (reflets sur la peinture, le chrome, les yeux…)
   if (HQ) { if (scene.userData.envRT) scene.userData.envRT.dispose(); scene.userData.envRT = makeSkyEnv(th.top, th.hor, th.bot, th.sunCol, th.hemiGround); scene.environment = scene.userData.envRT.texture; }
+  if (typeof postGrade === 'function') postGrade(T.theme, T.look);
   hemi.color.setHex(th.hemiSky); hemi.groundColor.setHex(th.hemiGround); sun.color.setHex(th.sun);
   sun.intensity = T.theme === 'night' ? 0.45 : T.theme === 'lava' ? 0.75 : T.solid ? 1.25 : 0.95;
   hemi.intensity = T.solid ? 0.8 : 0.75;
@@ -493,6 +513,7 @@ function buildWorld(T) {
   }
   if (!T.solid) {
     const gm = D(T.theme === 'sky' ? new THREE.MeshPhongMaterial({ map: groundTex, shininess: 80, specular: 0x88aaff }) : new THREE.MeshBasicMaterial({ map: groundTex }));
+    if (T.theme !== 'sky' && HQ) { gm.color.setScalar(1.3); anim.push((dt, now) => gm.color.setScalar(1.25 + Math.sin(now * 0.0015) * 0.15)); } // lave qui pulse et brille (halo)
     const ground = new THREE.Mesh(gg, gm); ground.position.y = th.gy; g.add(ground);
     anim.push(dt => { groundTex.offset.x += dt * (T.theme === 'sky' ? 0.02 : 0.006); groundTex.offset.y += dt * 0.01; });
   }
@@ -547,8 +568,11 @@ function buildWorld(T) {
   tg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   tg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   tg.computeVertexNormals();
-  const asphalt = D(noiseTex(256, 205, 50, 600));
-  const tm = D(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, map: asphalt }));
+  const AS = asphaltSet(HQ ? 512 : 256); D(AS.map); D(AS.normal);
+  const wet = T.theme === 'night' || T.look === 'rain';
+  const tm = D(HQ ? new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, map: AS.map, normalMap: AS.normal, normalScale: new THREE.Vector2(0.7, 0.7),
+      roughness: wet ? 0.32 : 0.78, metalness: 0, envMapIntensity: wet ? 1.4 : 0.45 })
+    : new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, map: AS.map }));
   const trackMesh = new THREE.Mesh(tg, tm); trackMesh.receiveShadow = HQ; g.add(trackMesh);
 
   // Tremplins (bleu = planeur, orange = saut), plaques turbo, anneaux au-dessus des trous
@@ -628,6 +652,7 @@ function buildWorld(T) {
 
   buildDecor(T, th, g, D, anim);
   landmarks(T, th, g, D, anim);
+  trackDress(T, th, g, D, anim);
 
   // Boîtes à objets : cube de verre arc-en-ciel + cube « ? » à l'intérieur (2 appels de rendu en tout)
   const boxes = new THREE.InstancedMesh(G.box, M.box, T.boxes.length);
@@ -1016,7 +1041,7 @@ function loop(t) {
   if (!R) return;
   const w0 = performance.now();
   if (!(cfgOk() && MENU.paused)) { updateRace(dt, t, pad); FX.update(dt); SMOKE.update(dt); }
-  renderer.render(scene, camera);
+  if (typeof renderFrame === 'function') renderFrame(scene, camera); else renderer.render(scene, camera);
   if (cfgOk()) perfWork(performance.now() - w0, t);
 }
 requestAnimationFrame(loop);

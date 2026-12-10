@@ -88,6 +88,7 @@ const SETTINGS_ROWS = [
     adj: d => { const L = [0.5, 0.6, 0.7, 0.8, 0.9, 1, "auto"]; let i = L.indexOf(CFG.scale); i = (i + d + L.length) % L.length; CFG.scale = L[i]; applyScale(CFG.scale === 'auto' ? renderScale : CFG.scale); } },
   { label: 'Limite d\'images', get: () => CFG.fps ? CFG.fps + ' FPS' : 'Illimitée', adj: d => { const L = [30, 60, 120, 0]; CFG.fps = L[(L.indexOf(CFG.fps) + d + L.length) % L.length]; } },
   { label: 'Champ de vision', get: () => CFG.fov + '°', adj: d => { CFG.fov = Math.max(60, Math.min(90, CFG.fov + d * 3)); } },
+  { label: 'Effets de lumière (halo, étalonnage)', get: () => !HQ ? 'Indispo. (qualité basse)' : CFG.post !== false ? 'Oui' : 'Non', adj: () => { if (!HQ) return; CFG.post = CFG.post === false; POST.on = CFG.post; } },
   { label: 'Particules', get: () => ['Aucune', 'Réduites', 'Normales'][Math.round(CFG.parts * 2)], adj: d => { CFG.parts = Math.max(0, Math.min(1, CFG.parts + d * 0.5)); EMIT = (HQ ? 1 : 0.5) * CFG.parts; } },
   { label: 'Volume des effets', get: () => pct(CFG.sfx), adj: d => { CFG.sfx = Math.max(0, Math.min(1, Math.round((CFG.sfx + d * 0.1) * 10) / 10)); sfx('item'); } },
   { label: 'Volume de la musique', get: () => pct(CFG.music), adj: d => { CFG.music = Math.max(0, Math.min(1, Math.round((CFG.music + d * 0.1) * 10) / 10)); musicVolumes(); } },

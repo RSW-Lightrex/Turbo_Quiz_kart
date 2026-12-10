@@ -45,8 +45,27 @@ const GROOVES = {
   latin: { bass: ['0 . . 4 . . 0 . . . 4 . 0 . . .', '0 . . 4 . . 0 . 4 . 5 . 6 . . .'], drums: ['k . t h . t k . k . t h s . T .', 'k . t h . t k . k T T t s T s s'], comp: 'steel', swing: 0.12 },
   swing: { bass: ['0 . . . 2 . . . 4 . . . 5 . . .', '0 . . . 4 . . . 5 . . . 6 . . .'], drums: ['k . r . s r . r k . r . s r . r', 'k . r . s r . r k . s . s s s s'], comp: 'epiano', swing: 0.22 },
   rock:  { bass: ['0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0', '0 0 0 0 0 0 0 0 4 4 4 4 6 6 6 6'], drums: ['k . h . s . h . k k h . s . h .', 'k . h . s . h . k k s . s s s s'], comp: 'power', swing: 0 },
-  march: { bass: ['0 . . . 4 . . . 0 . . . 4 . . .', '0 . . . 4 . . . 5 . 4 . 2 . 1 .'], drums: ['k . s s s . s . k . s s s . s .', 'k . s s s . s . k s s s s s s s'], comp: 'stab', swing: 0 }
+  march: { bass: ['0 . . . 4 . . . 0 . . . 4 . . .', '0 . . . 4 . . . 5 . 4 . 2 . 1 .'], drums: ['k . s s s . s . k . s s s . s .', 'k . s s s . s . k s s s s s s s'], comp: 'stab', swing: 0 },
+  halftime: { bass: ['0 . . . . . . . 0 . . 4 . . 6 .', '0 . . . . . o . 0 . . 4 . 5 6 .'], drums: ['k . h . h . h . s . h . h k h .', 'k . h . h . h . s . s . s s s s'], comp: 'epiano', swing: 0 }
 };
+// Groove de la partie B (changement de rythme au milieu du morceau)
+const ALT_GROOVE = { funk: 'disco', disco: 'funk', latin: 'disco', swing: 'march', rock: 'halftime', march: 'rock' };
+// Forme du morceau : intro, A, A' (solo à l'octave + 2e voix), B (autre groove), pont sans batterie, montée, A transposé
+const FORM = [
+  { sec: 'intro', bars: 2, from: 0, noLead: true },
+  { sec: 'A', bars: 8, from: 0 },
+  { sec: 'A2', bars: 8, from: 0, oct: 12, harm: true },
+  { sec: 'B', bars: 8, from: 8, alt: true },
+  { sec: 'break', bars: 4, from: 8, noDrums: true },
+  { sec: 'build', bars: 2, from: 14, roll: true, noLead: true },
+  { sec: 'A3', bars: 8, from: 0, key: 2, harm: true }
+];
+const FORM_BARS = FORM.reduce((a, f) => a + f.bars, 0), FORM_LOOP = FORM[0].bars; // on reboucle après l'intro
+function formAt(bar) {
+  let b = bar < FORM_BARS ? bar : FORM_LOOP + (bar - FORM_LOOP) % (FORM_BARS - FORM_LOOP);
+  for (const f of FORM) { if (b < f.bars) return { f, inSec: b }; b -= f.bars; }
+  return { f: FORM[1], inSec: 0 };
+}
 
 // ---------- Composition (déterministe) ----------
 function rng(seed) { let s = seed * 9301 + 49297; return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; }; }
@@ -158,20 +177,35 @@ function musicVolumes() {
   MUS.ambBus.gain.setTargetAtTime(MUS.amb.length ? CFG.amb : 0, t, 0.5);
 }
 function scheduleStep(c, S, step, t, sd, out) {
-  const st = S.st, G = S.g, bar = Math.floor(step / 16) % S.bars, i = step % 16, ch = st.prog[bar], root = st.root;
+  const st = S.st, gbar = Math.floor(step / 16), { f, inSec } = formAt(gbar), i = step % 16;
+  const bar = (f.from + inSec) % S.bars, ch = st.prog[bar], root = st.root + (f.key || 0);
+  const G = f.alt ? GROOVES[ALT_GROOVE[st.groove]] : S.g;
+  const fillBar = inSec % 4 === 3 || inSec === f.bars - 1;
   const chordTones = [0, 2, 4, 6].map(x => hz(root + S.deg(ch + x) - 12)); // accord de septième
   // accompagnement
-  if (G.comp === 'stab' || G.comp === 'power' ? (i === 2 || i === 10 || (i === 7 && bar % 2)) : G.comp === 'steel' ? (i % 4 === 2) : (i === 0 || i === 6 || i === 10))
-    comp(c, t, chordTones, sd * (G.comp === 'epiano' ? 4 : 2), G.comp, out);
+  const chordTones2 = chordTones;
+  if (f.sec === 'break') { if (i === 0) comp(c, t, chordTones2, sd * 14, 'epiano', out); }
+  else if (G.comp === 'stab' || G.comp === 'power' ? (i === 2 || i === 10 || (i === 7 && bar % 2)) : G.comp === 'steel' ? (i % 4 === 2) : (i === 0 || i === 6 || i === 10))
+    comp(c, t, chordTones2, sd * (G.comp === 'epiano' ? 4 : 2), G.comp, out);
   // basse
-  const B = parseBar(G.bass[bar % 8 === 7 ? 1 : 0]), b = B[i];
-  if (b && b !== '.') { const semis = b === 'o' ? 12 : S.deg(ch + (+b)) - S.deg(ch); bassNote(c, t, hz(root + S.deg(ch) - 24 + semis), sd * (G.comp === 'power' ? 1 : 2), st.groove, out); }
-  // batterie (break à la dernière mesure de chaque section)
-  const D = parseBar(G.drums[bar % 8 === 7 ? 1 : 0]), dk = D[i];
-  if (dk && dk !== '.') drum(c, t, dk, out);
-  if (i % 2 === 1 && (st.groove === 'funk' || st.groove === 'disco')) drum(c, t, 'h', out);
-  // mélodie (entre au bout de 2 mesures d'intro)
-  if (step >= 32) for (const n of S.mel[bar]) if (n.p === i) LEADS[st.lead](c, t, hz(root + S.deg(n.d)), n.len * sd * 0.92, out);
+  const B = parseBar(G.bass[fillBar ? 1 : 0]), b = B[i];
+  if (b && b !== '.' && !(f.sec === 'break' && i % 4)) { const semis = b === 'o' ? 12 : S.deg(ch + (+b)) - S.deg(ch); bassNote(c, t, hz(root + S.deg(ch) - 24 + semis), sd * (G.comp === 'power' ? 1 : 2), f.alt ? ALT_GROOVE[st.groove] : st.groove, out); }
+  // batterie : roulement de caisse claire qui s'accélère pendant la montée, rien pendant le pont (sauf charleston)
+  if (f.roll) { if (i % (inSec ? 1 : 2) === 0) drum(c, t, 's', out); if (i === 0) drum(c, t, 'k', out); }
+  else if (f.noDrums) { if (i % 4 === 2) drum(c, t, 'h', out); }
+  else {
+    const D = parseBar(G.drums[fillBar ? 1 : 0]), dk = D[i];
+    if (dk && dk !== '.') drum(c, t, dk, out);
+    const g2 = f.alt ? ALT_GROOVE[st.groove] : st.groove;
+    if (i % 2 === 1 && (g2 === 'funk' || g2 === 'disco')) drum(c, t, 'h', out);
+    if (i === 0 && inSec === 0) drum(c, t, 'o', out); // cymbale en début de partie
+  }
+  // mélodie : à l'octave dans A', avec une 2e voix (tierce au-dessus) dans A' et A3 ; pas de solo pendant l'intro et la montée
+  if (!f.noLead) for (const n of S.mel[bar]) if (n.p === i) {
+    const note = root + S.deg(n.d) + (f.oct || 0) - (f.sec === 'break' ? 12 : 0);
+    LEADS[st.lead](c, t, hz(note), n.len * sd * 0.92, out);
+    if (f.harm) LEADS[st.lead](c, t, hz(root + S.deg(n.d + 2) + (f.oct || 0)), n.len * sd * 0.9, out);
+  }
 }
 function musicTick() {
   const c = actx, S = MUS.song; if (!c || !S) return;
