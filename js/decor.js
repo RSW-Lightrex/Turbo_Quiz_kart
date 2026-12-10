@@ -14,6 +14,34 @@ function noiseCanvasTex(size, base, vary, draw, repeat) {
   }, repeat);
 }
 
+// ---------- Formes organiques pour le décor ----------
+// Boule bosselée (rochers, buissons) : sphère déformée par un bruit doux ; normales lissées (direction depuis le centre)
+const _geoCache = {};
+function lumpGeo(detail, amp, freq, seed) {
+  const key = 'l' + detail + '_' + amp + '_' + freq + '_' + seed; if (_geoCache[key]) return _geoCache[key];
+  const g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position, n = g.attributes.normal, v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i).normalize(); n.setXYZ(i, v.x, v.y, v.z);
+    const k = Math.sin(v.x * freq + seed) * Math.sin(v.y * freq * 1.3 + seed * 2) * Math.sin(v.z * freq * 0.9 + seed * 3) + 0.4 * Math.sin((v.x + v.z) * freq * 2.1 + seed);
+    v.multiplyScalar(1 + amp * k); p.setXYZ(i, v.x, v.y, v.z);
+  }
+  return (_geoCache[key] = g);
+}
+// Montagne : cône à crêtes irrégulières, neige qui descend de façon inégale (couleurs par sommet)
+function mountainGeo(rock, snow, snowLine) {
+  const key = 'm' + rock + '_' + snow + '_' + snowLine; if (_geoCache[key]) return _geoCache[key];
+  const g = new THREE.ConeGeometry(1, 1, 36, 12), p = g.attributes.position, cols = [], cR = new THREE.Color(rock), cS = new THREE.Color(snow), c = new THREE.Color();
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x), t = y + 0.5;
+    const r = 1 + 0.13 * Math.sin(a * 5 + 1.3) + 0.07 * Math.sin(a * 11 + 0.4) + 0.05 * Math.sin(a * 23) * (1 - t);
+    p.setXYZ(i, x * r, y + 0.04 * Math.sin(a * 7) * t, z * r);
+    const sl = snowLine + 0.07 * Math.sin(a * 9 + 2) + 0.04 * Math.sin(a * 17);
+    c.copy(cR).lerp(cS, Math.min(1, Math.max(0, (t - sl) * 12))); cols.push(c.r, c.g, c.b);
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3)); g.computeVertexNormals();
+  return (_geoCache[key] = g);
+}
+
 function trackCenter(T) {
   let cx = 0, cz = 0, R = 0;
   for (let i = 0; i < T.N; i++) { cx += T.x[i]; cz += T.z[i]; }
@@ -228,7 +256,7 @@ function groundDecor(T, th, g, D, anim) {
       const a = k / 18 * 6.28 + rnd(-0.15, 0.15), r = rnd(R + 200, R + 750), h = rnd(55, 130), w = rnd(45, 110);
       mesas.push([cx + Math.cos(a) * r, gy + h / 2, cz + Math.sin(a) * r, w, h, w * rnd(0.6, 1), 0, Math.random() * 6]);
     }
-    inst(new THREE.CylinderGeometry(0.8, 1, 1, 9), new THREE.MeshLambertMaterial({ map: mesaTex, flatShading: true }), mesas);
+    inst(new THREE.CylinderGeometry(0.8, 1, 1, 24, 1), new THREE.MeshLambertMaterial({ map: mesaTex }), mesas);
     // Cactus, buissons secs, rochers
     const cactus = merged(b => {
       b.t(GP.capsule, 0x3f8f3a, 0, 2.2, 0, 0.9, 3.4, 0.9);
@@ -241,8 +269,8 @@ function groundDecor(T, th, g, D, anim) {
     scatter(HQ ? 160 : 80, 4, 160, 1.5, (x, z) => { const k = rnd(0.6, 1.4); bush.push([x, GH(x, z) + 0.3 * k, z, k * 1.4, k, k * 1.4, 0, Math.random() * 6, [0x9a8a4a, 0x7d8a3c, 0xa88a50][(Math.random() * 3) | 0]]); });
     scatter(HQ ? 70 : 35, 10, 200, 4, (x, z) => { const k = rnd(1, 6); rocks.push([x, GH(x, z) + k * 0.3, z, k * rnd(1, 1.6), k, k, Math.random(), Math.random() * 6, [0xb5653a, 0xc97a46, 0x9c5530][(Math.random() * 3) | 0]]); });
     inst(cactus, vcol, cl, true);
-    inst(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ flatShading: true }), bush);
-    inst(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ flatShading: true }), rocks, true);
+    inst(lumpGeo(2, 0.14, 3.2, 1), new THREE.MeshLambertMaterial(), bush);
+    inst(lumpGeo(2, 0.22, 2.4, 4), new THREE.MeshLambertMaterial(), rocks, true);
     // Panneaux de virage (losange jaune)
     const sp = [], sb = [];
     for (let i = 0; i < N; i += 6) {
@@ -295,7 +323,7 @@ function groundDecor(T, th, g, D, anim) {
     for (let i = 0; i < N; i += 4) { if (T.wall[i] || T.gap[i]) continue; for (const sd of [1, -1]) { const off = (T.w[i] + 6) * sd, x = T.x[i] + T.nx[i] * off, z = T.z[i] + T.nz[i] * off; posts.push([x, GH(x, z) + 0.6, z, 0.18, 1.2, 0.18]); } }
     for (let k = 0; k < 26; k++) { const a = k / 26 * 6.28 + rnd(-0.1, 0.1), r = rnd(R + 260, R + 800), w = rnd(90, 220); hills.push([cx + Math.cos(a) * r, gy - w * 0.3, cz + Math.sin(a) * r, w, rnd(50, 110), w, 0, 0, [0x5cb848, 0x4aa63c, 0x6cc552][k % 3]]); }
     inst(tree, vcol, trees, true); inst(pine, vcol, pines, true);
-    inst(new THREE.SphereGeometry(1, 10, 7), new THREE.MeshLambertMaterial(), bush, true);
+    inst(lumpGeo(2, 0.12, 3.4, 2), new THREE.MeshLambertMaterial(), bush, true);
     inst(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ emissive: 0x222222 }), flowers);
     inst(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0xc98a4b }), posts, true);
     inst(new THREE.SphereGeometry(1, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshLambertMaterial(), hills);
@@ -333,8 +361,7 @@ function groundDecor(T, th, g, D, anim) {
     }
     inst(pine, vcol, trees, true);
     inst(snowman, vcol, men, true);
-    inst(new THREE.ConeGeometry(1, 1, 9), new THREE.MeshLambertMaterial({ color: 0x8a97ad, flatShading: true }), mts);
-    inst(new THREE.ConeGeometry(1, 1, 9), new THREE.MeshLambertMaterial({ color: 0xf8fbff, flatShading: true }), caps);
+    inst(mountainGeo(0x7d8aa1, 0xf6f9ff, 0.42), new THREE.MeshLambertMaterial({ vertexColors: true }), mts); // neige incluse dans le modèle
     anim.push((dt) => {
       const n = dt * 45 * EMIT;
       for (let i = 0; i < n; i++) SMOKE.emit(camera.position.x + rnd(-45, 45), camera.position.y + rnd(5, 25), camera.position.z + rnd(-45, 45), rnd(-1, 1), -rnd(2, 4), rnd(-1, 1), 0xffffff, 0.9, 0.35, 6, 0, 0);

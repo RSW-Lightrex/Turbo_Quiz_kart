@@ -737,7 +737,7 @@ function buildDecor(T, th, g, D, anim) {
       if (!farFromTrack(x, z, k * 0.6)) continue;
       rk.push([x, th.gy + k * 0.25, z, k, k * (0.5 + Math.random() * 1.2), k, Math.random(), Math.random() * 6]);
     }
-    inst(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: 0x2e1d18, flatShading: true }), rk, true);
+    inst(lumpGeo(1, 0.3, 2.2, 3), new THREE.MeshLambertMaterial({ color: 0x2e1d18, flatShading: true }), rk, true); // roche volcanique irrégulière
     // Volcan avec cratère lumineux + fumée
     const vx = T.center ? T.center[0] : cx - 20, vz = T.center ? T.center[1] : cz + 10;
     const vol = new THREE.Mesh(D(new THREE.CylinderGeometry(12, 58, 110, 20, 1, true)), D(new THREE.MeshLambertMaterial({ color: 0x2a1812, flatShading: true, side: THREE.DoubleSide })));
