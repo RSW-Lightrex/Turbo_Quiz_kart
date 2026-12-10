@@ -38,6 +38,10 @@ Quand l'hôte lance la course, chacun a 30 s pour choisir (la course part dès q
 La manette vibre (si le navigateur le permet) quand tu es touché, que tu atterris ou que tu déclenches un turbo.
 
 ## Circuits
+Chaque course commence par une **intro cinématique** (plans coupés : vue aérienne, travelling, virage, grille de départ) ; n'importe quelle touche ou bouton la passe.
+Les virages sont **relevés** (route inclinée, le kart suit le dévers). En Grand Prix, **Entrée** / **Start** lance la course suivante.
+Musique : chaque morceau a une intro filtrée, un thème, un passage dans un autre rythme, un pont étouffé, une montée (sirène + roulement) et un **drop** ; la réverbération dépend de la zone.
+
 16 circuits répartis en **4 coupes** de 4 courses (mode Grand Prix : points 15, 12, 10… et classement cumulé après chaque course), ou en **course libre** :
 - 🍃 **Coupe Feuille** : Prairie Joyeuse, Plage Tropicale, Circuit des Nuages, Autoroute du Désert
 - ⭐ **Coupe Étoile** : Forêt Mousse, Lagon Corail, Canyon Rouge, Pic Enneigé
