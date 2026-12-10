@@ -354,7 +354,7 @@ class PSys {
 const FX = new PSys(HQ ? 1600 : 700, true);   // étincelles, feu, turbo
 const SMOKE = new PSys(HQ ? 900 : 400, false); // fumée, poussière, confettis
 let EMIT = HQ ? 1 : 0.5; // ajusté par le menu Réglages (particules)
-window.addEventListener('resize', resize); resize();
+window.addEventListener('resize', () => { if (typeof _scalePending !== 'undefined') _scalePending = true; else resize(); }); resize(); // appliqué avant la prochaine image
 
 const G = {}, M = {};
 function canvasTex(w, h, draw, repeat) {
@@ -536,7 +536,7 @@ function buildWorld(T) {
     }
     const endCap = T.gap[j];
     quad(P(i, wi, 0), P(j, wj, 0), P(j, -wj, 0), P(i, -wi, 0), th.road[(i >> 3) & 1], 0, wi / 4, v0, v1);
-    const line = (l0, l1, col) => quad(P(i, l0, 0.02), P(j, l0, 0.02), P(j, l1, 0.02), P(i, l1, 0.02), col, 0, 0.1, v0, v1);
+    const line = (l0, l1, col) => quad(P(i, l0, 0.035), P(j, l0, 0.035), P(j, l1, 0.035), P(i, l1, 0.035), col, 0, 0.1, v0, v1);
     if (th.marks === 'highway') { // double ligne jaune + pointillés blancs + lignes de rive
       line(0.42, 0.24, th.line); line(-0.24, -0.42, th.line);
       if ((i >> 2) & 1) { line(wi * 0.5 + 0.12, wi * 0.5 - 0.12, 0xf5f5f5); line(-wi * 0.5 + 0.12, -wi * 0.5 - 0.12, 0xf5f5f5); }
@@ -762,6 +762,11 @@ function startRace(m) {
     boxMask: -1, coinMask: null, fallT: 0, spinT: 0, fell: false, q: null, quizReason: '', camInit: false, lastBanner: '', shake: 0 };
   R.world = buildWorld(T);
   R.intro = makeIntro(T); R.introSkip = false; R.introOn = false;
+  // Préchauffage : on rend une fois chaque plan de l'intro (et la vue de poursuite) dans une petite image invisible,
+  // pour que géométries et textures soient déjà sur la carte graphique quand les plans s'enchaînent.
+  try { const rt = new THREE.WebGLRenderTarget(96, 54), keep = camera.position.clone();
+    for (const sh of R.intro) { sh(0.5); camera.position.copy(_iv); camera.lookAt(_il); camera.updateMatrixWorld(); renderer.setRenderTarget(rt); renderer.render(scene, camera); }
+    renderer.setRenderTarget(null); rt.dispose(); camera.position.copy(keep); } catch (e) { renderer.setRenderTarget(null); }
   for (const d of m.ents) {
     const ent = { id: d.id, name: d.name, bot: d.bot, lvl: d.lvl, kart: d.kart, wheel: d.wheel, char: d.char, color: d.color, vis: makeKartVis(d),
       buf: [[0, d.x, d.z, d.y, d.h]], flags: 0, rx: d.x, rz: d.z, ry: d.y, rh: d.h };
@@ -775,6 +780,9 @@ function startRace(m) {
   buildMinimap(T);
   // Compile tous les shaders pendant le compte à rebours (sinon chaque nouvelle matière fige l'image en course)
   try { renderer.compile(scene, camera); } catch (e) {}
+  // Envoie toutes les textures à la carte graphique maintenant (sinon chaque nouvelle texture vue pendant l'intro fait un à-coup)
+  try { const seen = new Set(); scene.traverse(o => { const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+    for (const m of ms) for (const k of ['map', 'normalMap', 'emissiveMap', 'alphaMap', 'roughnessMap']) { const t = m[k]; if (t && t.isTexture && !seen.has(t)) { seen.add(t); renderer.initTexture(t); } } }); } catch (e) {}
   updateItemHud();
   $("#hCoins").textContent = "0";
   $('#feed').innerHTML = '';
@@ -935,7 +943,7 @@ function pollPad() {
     return p;
   }
   if (R && R.mode === 'count' && R.introOn && (pressed(0) || pressed(1) || pressed(9))) { // passer l'intro
-    R.introSkip = true; R.introOn = false; $('#introCard').classList.remove('on'); $('#hud').classList.remove('intro'); R.camInit = false;
+    R.introSkip = true; if (R.T._grass) R.T._grass.visible = true; R.introOn = false; $('#introCard').classList.remove('on'); $('#hud').classList.remove('intro'); R.camInit = false;
     for (let i = 0; i < p.buttons.length; i++) PAD.prev[i] = btn(p, i); return p;
   }
   if (R && R.mode === 'quiz') { for (let i = 0; i < 4; i++) if (pressed(i)) answerQuiz(i); }
@@ -980,18 +988,19 @@ function makeIntro(T) {
 function introCam(now, dt) {
   if (!R.intro || R.introSkip) return false;
   const start = R.goAt - 3800 - INTRO_MS_C, t = (now - start) / INTRO_MS_C;
-  if (t >= 1 || t < 0) { if (t >= 1 && R.introOn) { R.introOn = false; $('#introCard').classList.remove('on'); $('#hud').classList.remove('intro'); R.camInit = false; } return false; }
+  if (t >= 1 || t < 0) { if (t >= 1 && R.introOn) { if (R.T._grass) R.T._grass.visible = true; R.introOn = false; $('#introCard').classList.remove('on'); $('#hud').classList.remove('intro'); R.camInit = false; } return false; }
   if (!R.introOn) { R.introOn = true; const c = $('#introCard'), cup = lobby && lobby.s && cupOf(lobby.s.cup);
     $('#hud').classList.add('intro');
     c.innerHTML = `<small>${cup ? `${cup.icon} ${cup.name} — course ${(lobby.s.round | 0) + 1}/4` : 'Course libre'}</small><b>${R.T.name}</b>`; c.classList.add('on'); }
   const n = R.intro.length, k = Math.min(n - 1, Math.floor(t * n)), lt = t * n - k;
   R.intro[k](lt);
+  if (R.T._grass) R.T._grass.visible = k !== 0;
   camera.position.copy(_iv); camera.lookAt(_il);
   if (Math.abs(camera.fov - 62) > 0.2) { camera.fov = 62; camera.updateProjectionMatrix(); }
   return true;
 }
 const INTRO_MS_C = 7000;
-addEventListener('keydown', () => { if (R && R.mode === 'count' && R.introOn) { R.introSkip = true; R.introOn = false; $('#introCard').classList.remove('on'); $('#hud').classList.remove('intro'); R.camInit = false; } });
+addEventListener('keydown', () => { if (R && R.mode === 'count' && R.introOn) { R.introSkip = true; if (R.T._grass) R.T._grass.visible = true; R.introOn = false; $('#introCard').classList.remove('on'); $('#hud').classList.remove('intro'); R.camInit = false; } });
 function respawn() { if (R && R.mode === 'drive' && !R.k.air) { placeOnTrack(R.k, R.T, R.k.idx, 0, -1); R.k.stun = 0.4; R.camInit = false; } }
 window.addEventListener('keydown', e => {
   if (e.target.tagName === "INPUT") return;
@@ -1075,7 +1084,7 @@ let lastT = performance.now(), lastDraw = 0;
 const cfgOk = () => typeof CFG !== "undefined";
 function loop(t) {
   requestAnimationFrame(loop);
-  if (cfgOk()) screenTick(t);
+  if (cfgOk()) { screenTick(t); flushScale(); }
   // Limite d'images : on saute les images qui arrivent trop tôt (marge de 1,5 ms pour suivre l'écran)
   if (cfgOk() && CFG.fps && t - lastDraw < 1000 / CFG.fps - 1.5) return;
   lastDraw = t;
@@ -1266,7 +1275,8 @@ function updateRace(dt, now, pad) {
   const fov = (cfgOk() ? CFG.fov : 71) + (k.boost > 0 ? 12 : 0) + Math.abs(k.v) * 0.12;
   if (Math.abs(camera.fov - fov) > 0.2) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 5); camera.updateProjectionMatrix(); }
   sky.position.copy(camera.position);
-  sun.position.set(k.x + 60, k.y + 110, k.z + 35); sun.target.position.set(k.x, k.y, k.z);
+  { const s = 110 / 2048 * 2, sx = Math.round(k.x / s) * s, sy = Math.round(k.y / s) * s, sz = Math.round(k.z / s) * s; // ombre calée sur la grille de l'ombre (pas de scintillement)
+    sun.position.set(sx + 60, sy + 110, sz + 35); sun.target.position.set(sx, sy, sz); }
   $('#fx').className = k.boost > 0 && (R.mode === 'drive' || R.mode === 'done') ? 'boost' : '';
 
   // HUD (10 fois par seconde suffit)

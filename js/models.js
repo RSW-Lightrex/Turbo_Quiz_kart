@@ -349,6 +349,42 @@ const CHAR_BUILD = [
 ];
 const _charCache = {};
 // Personnage = { body, head } (tête recentrée sur le cou) ; hi = formes lisses, sinon formes légères
+// Arrondi des personnages vus de près : chaque triangle est coupé en 4 et les nouveaux points sont poussés sur la
+// courbure donnée par les normales (tessellation de Phong). Les contours facettés deviennent ronds, sans fissure aux
+// coutures (les points d'arête sont calculés à partir de la position et de la normale moyenne en ce point).
+const _rounded = new WeakMap();
+function roundGeo(src, alpha) {
+  if (_rounded.has(src)) return _rounded.get(src);
+  const P = src.attributes.position.array, Nn = src.attributes.normal.array, C = src.attributes.color.array, I = src.index.array, nv = P.length / 3;
+  const grp = new Map(), gid = new Int32Array(nv);
+  for (let i = 0; i < nv; i++) { const k = Math.round(P[i * 3] * 4000) + ',' + Math.round(P[i * 3 + 1] * 4000) + ',' + Math.round(P[i * 3 + 2] * 4000); let g = grp.get(k); if (g === undefined) { g = grp.size; grp.set(k, g); } gid[i] = g; }
+  const SN = new Float32Array(grp.size * 3);
+  for (let i = 0; i < nv; i++) { const g = gid[i] * 3; SN[g] += Nn[i * 3]; SN[g + 1] += Nn[i * 3 + 1]; SN[g + 2] += Nn[i * 3 + 2]; }
+  for (let g = 0; g < grp.size; g++) { const l = Math.hypot(SN[g * 3], SN[g * 3 + 1], SN[g * 3 + 2]) || 1; SN[g * 3] /= l; SN[g * 3 + 1] /= l; SN[g * 3 + 2] /= l; }
+  const pos = Array.from(P), nor = Array.from(Nn), col = Array.from(C), idx = [], edges = new Map();
+  const mid = (a, b) => {
+    const key = a < b ? a * nv + b : b * nv + a; let m = edges.get(key); if (m !== undefined) return m;
+    const ga = gid[a] * 3, gb = gid[b] * 3, q = [0, 0, 0], r = [0, 0, 0];
+    for (let k = 0; k < 3; k++) q[k] = (P[a * 3 + k] + P[b * 3 + k]) / 2;
+    const d0 = (q[0] - P[a * 3]) * SN[ga] + (q[1] - P[a * 3 + 1]) * SN[ga + 1] + (q[2] - P[a * 3 + 2]) * SN[ga + 2];
+    const d1 = (q[0] - P[b * 3]) * SN[gb] + (q[1] - P[b * 3 + 1]) * SN[gb + 1] + (q[2] - P[b * 3 + 2]) * SN[gb + 2];
+    for (let k = 0; k < 3; k++) r[k] = (1 - alpha) * q[k] + alpha * (q[k] - (d0 * SN[ga + k] + d1 * SN[gb + k]) / 2);
+    let nx = Nn[a * 3] + Nn[b * 3], ny = Nn[a * 3 + 1] + Nn[b * 3 + 1], nz = Nn[a * 3 + 2] + Nn[b * 3 + 2]; const l = Math.hypot(nx, ny, nz) || 1;
+    m = pos.length / 3; pos.push(r[0], r[1], r[2]); nor.push(nx / l, ny / l, nz / l);
+    col.push((C[a * 3] + C[b * 3]) / 2, (C[a * 3 + 1] + C[b * 3 + 1]) / 2, (C[a * 3 + 2] + C[b * 3 + 2]) / 2);
+    edges.set(key, m); return m;
+  };
+  for (let t = 0; t < I.length; t += 3) {
+    const a = I[t], b = I[t + 1], c = I[t + 2], ab = mid(a, b), bc = mid(b, c), ca = mid(c, a);
+    idx.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1));
+  _rounded.set(src, g); return g;
+}
 function charModel(c, hi, s) {
   s = s | 0;
   const key = c + (hi ? "h" : "l") + (s ? 's' + s : '');
@@ -357,8 +393,8 @@ function charModel(c, hi, s) {
   // Un skin a ses propres fichiers ; de loin (LOD bas), il garde aussi son modèle (pas de repli sur l'original).
   const ca = s ? SKIN_ASSETS[c + ':' + s] : hi && CHAR_ASSETS[c], cb = ca && assetGeoms(ca + '-body'), ch = ca && assetGeoms(ca + '-head');
   if (cb && ch) return _charCache[key] = {
-    body: Object.keys(cb).map(k => [cb[k], MM[k]]),
-    head: Object.keys(ch).map(k => { const g = ch[k].clone(); g.translate(-NECK.x, -NECK.y, -NECK.z); return [g, MM[k]]; })
+    body: Object.keys(cb).map(k => [hi ? roundGeo(cb[k], 0.75) : cb[k], MM[k]]),
+    head: Object.keys(ch).map(k => { const g = (hi ? roundGeo(ch[k], 0.75) : ch[k]).clone(); g.translate(-NECK.x, -NECK.y, -NECK.z); return [g, MM[k]]; })
   };
   return _charCache[key] = withDetail(hi, () => { const b = new ModelBuilder(); CHAR_BUILD[c](b); return b.buildSplit(); });
 }

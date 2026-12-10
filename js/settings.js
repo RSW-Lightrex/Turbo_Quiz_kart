@@ -12,12 +12,12 @@ function saveCfg() { localStorage.setItem('tqk_cfg', JSON.stringify(CFG)); }
 // ---------- Résolution de rendu ----------
 const BASE_PR = Math.min(window.devicePixelRatio, HQ ? 2 : 1);
 let renderScale = CFG.scale === 'auto' ? 1 : CFG.scale;
-function applyScale(s) {
-  renderScale = Math.max(0.5, Math.min(1, s));
-  renderer.setPixelRatio(BASE_PR * renderScale);
-  resize();
-}
-applyScale(renderScale);
+// Le changement de taille est appliqué au début de l'image suivante, AVANT de dessiner : redimensionner le canevas
+// après l'avoir dessiné l'efface, et l'écran affichait alors une image noire.
+let _scalePending = false;
+function applyScale(s) { renderScale = Math.max(0.5, Math.min(1, s)); _scalePending = true; }
+function flushScale() { if (!_scalePending) return; _scalePending = false; renderer.setPixelRatio(BASE_PR * renderScale); resize(); }
+applyScale(renderScale); flushScale();
 EMIT = (HQ ? 1 : 0.5) * CFG.parts;
 
 // ---------- Mesures de performances ----------
@@ -44,9 +44,11 @@ function perfWork(ms, t) {
     const helped = recent < PERF.tried.med * 0.9; const prev = PERF.tried.scale; PERF.tried = null;
     if (!helped) { applyScale(prev); PERF.noAuto = t; return; }
   }
-  if (PERF.noAuto && t - PERF.noAuto < 20000) return;
-  if (recent > target * 1.15 && renderScale > 0.5) { PERF.tried = { med: recent, scale: renderScale }; applyScale(renderScale - 0.1); PERF.low = t; }
-  else if (PERF.workAvg < target * 0.55 && recent < target * 1.05 && t - PERF.low > 3000 && renderScale < 1) applyScale(renderScale + 0.1);
+  if (PERF.noAuto && t - PERF.noAuto < 60000) return;
+  // on ne baisse qu'après deux mesures lentes d'affilée (évite les allers-retours 100 % ↔ 90 %)
+  const slow = recent > Math.max(target * 1.15, 1000 / 55); // on ne sacrifie la netteté que si on passe sous ~55 images/s PERF.slowN = slow ? (PERF.slowN || 0) + 1 : 0;
+  if (slow && PERF.slowN >= 2 && renderScale > 0.5) { PERF.slowN = 0; PERF.tried = { med: recent, scale: renderScale }; applyScale(renderScale - 0.1); PERF.low = t; }
+  else if (!slow && PERF.workAvg < target * 0.5 && recent < target * 1.05 && t - PERF.low > 8000 && renderScale < 1) applyScale(renderScale + 0.1);
 }
 // Fréquence de l'écran : plus petit écart médian entre deux rappels requestAnimationFrame (avant la limite d'images)
 const SCREEN = { last: 0, d: [], ms: 1000 / 60 };

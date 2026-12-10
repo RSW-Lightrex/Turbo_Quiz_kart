@@ -33,7 +33,7 @@ function postInit() {
   POST.mats = {
     bright: new THREE.ShaderMaterial({ uniforms: { t: { value: null }, thr: { value: 0.8 } }, vertexShader: _vsQuad, depthTest: false, depthWrite: false,
       fragmentShader: `uniform sampler2D t; uniform float thr; varying vec2 vUv;
-        void main(){ vec3 c = texture2D(t, vUv).rgb; float l = max(c.r, max(c.g, c.b)); float k = smoothstep(thr, thr + 0.6, l);
+        void main(){ vec3 c = texture2D(t, vUv).rgb; if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0); c = clamp(c, 0.0, 24.0); float l = max(c.r, max(c.g, c.b)); float k = smoothstep(thr, thr + 0.6, l);
         gl_FragColor = vec4(c * k, 1.0); }` }),
     blur: new THREE.ShaderMaterial({ uniforms: { t: { value: null }, dir: { value: new THREE.Vector2() } }, vertexShader: _vsQuad, depthTest: false, depthWrite: false,
       fragmentShader: `uniform sampler2D t; uniform vec2 dir; varying vec2 vUv;
@@ -48,7 +48,10 @@ function postInit() {
         vec3 aces(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
         vec3 toSRGB(vec3 c){ return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
         void main(){
-          vec3 c = texture2D(t, vUv).rgb + (texture2D(b, vUv).rgb * 0.6 + texture2D(b2, vUv).rgb * 0.8) * bloom;
+          vec3 base = texture2D(t, vUv).rgb, bl = texture2D(b, vUv).rgb * 0.6 + texture2D(b2, vUv).rgb * 0.8;
+          // garde-fou : une valeur invalide (NaN / infini, reflet trop fort en demi-précision) ne doit jamais noircir l'image
+          if (any(isnan(base)) || any(isinf(base))) base = vec3(0.5); if (any(isnan(bl)) || any(isinf(bl))) bl = vec3(0.0);
+          vec3 c = clamp(base, 0.0, 64.0) + clamp(bl, 0.0, 24.0) * bloom;
           c = aces(c * exp * tint * 0.6);
           float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
           c = mix(vec3(l), c, sat);

@@ -117,7 +117,7 @@ function buildGround(T, th, g, D, anim) {
     anim.push(dt => { water.offset.x += dt * 0.015; water.offset.y += dt * 0.008; });
     const sandT = D(noiseCanvasTex(256, [240, 216, 160], 26, null, true));
     const island = new THREE.Mesh(D(new THREE.CircleGeometry(R + 70, 72).rotateX(-Math.PI / 2)), lam(sandT, 40));
-    island.position.set(cx, th.gy, cz); island.receiveShadow = HQ; g.add(island);
+    island.position.set(cx, th.gy - 0.04, cz); island.receiveShadow = HQ; g.add(island);
     const foam = new THREE.Mesh(D(new THREE.RingGeometry(R + 68, R + 80, 72).rotateX(-Math.PI / 2)), D(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 })));
     foam.position.set(cx, th.gy - 0.3, cz); g.add(foam);
     const shallow = new THREE.Mesh(D(new THREE.RingGeometry(R + 78, R + 150, 72).rotateX(-Math.PI / 2)), D(new THREE.MeshBasicMaterial({ color: 0x5fd8e8, transparent: true, opacity: 0.45 })));
@@ -133,7 +133,7 @@ function buildGround(T, th, g, D, anim) {
     ? D(noiseCanvasTex(256, [236, 243, 251], 18, (x, w) => { for (let i = 0; i < 40; i++) { x.fillStyle = 'rgba(160,190,225,.18)'; x.beginPath(); x.ellipse(Math.random() * w, Math.random() * w, 20 + Math.random() * 30, 6, Math.random() * 3, 0, 7); x.fill(); } }, true))
     : D(noiseCanvasTex(256, [222, 170, 108], 30, (x, w) => { for (let i = 0; i < 50; i++) { x.strokeStyle = 'rgba(170,110,60,.18)'; x.lineWidth = 3; x.beginPath(); const yy = Math.random() * w; x.moveTo(0, yy); x.bezierCurveTo(w / 3, yy - 10, w * 2 / 3, yy + 10, w, yy); x.stroke(); } }, true));
   const ground = new THREE.Mesh(D(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2)), lam(tex, 220));
-  ground.position.y = th.gy; ground.receiveShadow = HQ; g.add(ground);
+  ground.position.y = th.gy - 0.08; ground.receiveShadow = HQ; g.add(ground); // sous le relief : pas de scintillement
   T.groundH = th.ground === 'grass' ? buildTerrain(T, th, g, D, tex, { hills: hillsOf(T.look === 'garden' ? 4 : 13, 0.018), flat: 0xffffff, steep: 0x7a8a4a })
     : th.ground === 'city' ? buildTerrain(T, th, g, D, tex, { flat: 0xffffff, steep: 0x55507a })
     : th.ground === 'snow'
@@ -652,7 +652,7 @@ function trackDress(T, th, g, D, anim) {
       float sway = sin(time * 2.2 + wp.x * 0.15 + wp.z * 0.11) * 0.18 + sin(time * 5.3 + wp.x * 0.7) * 0.05;
       transformed.x += sway * position.y; transformed.z += sway * 0.6 * position.y;`); };
     gm.customProgramCacheKey = () => 'grass';
-    const gi = inst(gg, gm, list); if (gi) gi.receiveShadow = false;
+    const gi = inst(gg, gm, list); if (gi) { gi.receiveShadow = false; T._grass = gi; }
     anim.push((dt, now) => { GU.time.value = now * 0.001; });
   }
   // --- Tribunes au départ, avec une foule qui saute (animée dans le shader) ---

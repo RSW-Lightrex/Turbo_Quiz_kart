@@ -222,7 +222,7 @@ queuePortraits();
   const later = f => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 400 }) : setTimeout(f, 40));
   const run = () => {
     if (PORTRAITS.dirty) { PORTRAITS.dirty = false; queuePortraits(); }
-    if (typeof R !== 'undefined' && R && R.mode !== 'count') return setTimeout(run, 1500); // jamais pendant la course
+    if (typeof R !== 'undefined' && R) return setTimeout(run, 1500); // jamais pendant la course (ni l'intro, ni le compte à rebours)
     const t0 = performance.now(); let did = 0;
     while (PORTRAIT_JOBS.length && performance.now() - t0 < 30) { try { PORTRAIT_JOBS.shift()(); did++; } catch (e) { console.warn('portrait', e); } }
     if (did && SEL.active) renderSelect();
